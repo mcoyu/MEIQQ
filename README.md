@@ -1,5 +1,7 @@
 # MEIQQ — Prototype 03 · Stage C
 
+> **Architecture review (2026-11-30):** MEIQQ remains an offline experimental prototype, not a validated marketing research platform or required business operating system. Preserve existing work and saved scenarios; pause speculative simulator expansion. See [ARCHITECTURE.md](ARCHITECTURE.md) for the audited build-versus-reuse-versus-integrate decisions and evidence gates before any new third-party integrations. No application behavior was changed by this review.
+
 ## Open
 
 Open **MEIQQ.html** or **Live-Sky.html** to open the home page for Studio and Simulator. Choose **Enter simulator** for setup, or open **Ideas**, **Planner** or **Jobs** directly. The home link in each workspace returns to the same sky. If you received a ZIP, extract it first. Choose a modern browser if prompted. It runs offline on Windows and Mac, with no installation or server. A native desktop installer is not included.
