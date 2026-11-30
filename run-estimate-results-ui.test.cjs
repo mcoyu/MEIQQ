@@ -178,7 +178,7 @@ test('a completed restaurant run links its explanations to reachable setup field
 });
 
 test('monthly cash and cost links follow the selected close and reopen that period after a cash edit',()=>{
- const ui=setup();openResults(ui,'restaurantConfig()');
+ const ui=setup();openResults(ui,'restaurantConfig(2417)');
  read(ui,'QQ.step(state);view="finances";render()');
  assert.doesNotMatch(html(ui),/data-results-month=/);
  finish(ui);

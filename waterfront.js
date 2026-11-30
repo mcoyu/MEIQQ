@@ -8,9 +8,10 @@
   const viewer=document.querySelector('#waterfront-view');
   const forced=matchMedia('(forced-colors:active)');
   const {lunar,createDaylight}=window.SunsetScene;
-  const daylight=createDaylight();
+  const daylight=createDaylight(),river=QQRandom.stream();
+  const skyOffset=[river()*256,river()*256];
   let sunlight=daylight(0);
-  let model,painter,width=1,height=1,ratio=1,time=Math.random()*900,raf=0,last=0,active=false;
+  let model,painter,width=1,height=1,ratio=1,time=river()*900,raf=0,last=0,active=false;
   let route='',travel=-1.55,speed=0,reveal=0;
   const marks={'sky/studio':-1,studio:0,planner:1,jobs:2};
   // Select the scale and sightline together, like changing lenses at the quay.
@@ -50,7 +51,7 @@
     }`;
   const atmosphereFS=`
     precision highp float;varying vec2 uv;uniform vec4 uLens;uniform float uTime,uSunlight,uNight;
-    uniform vec3 uMoon;uniform vec2 uSize;uniform sampler2D uLunar;
+    uniform vec3 uMoon;uniform vec2 uSize,uCloudOffset;uniform sampler2D uLunar;
     ${noise}
     void main(){
       float az=(uv.x-.5)*2./uLens.x+uLens.w;
@@ -58,7 +59,7 @@
       float ember=exp(-abs(el-.085)*3.)*(.32+.68*smoothstep(-.53,.69,az));
       vec3 zenith=mix(vec3(.126,.119,.135),vec3(.207,.178,.184),smoothstep(-.55,.7,az));
       vec3 sky=mix(zenith,vec3(.43,.276,.227),ember*.84);
-      vec2 p=vec2(az*2.55,el*5.8);
+      vec2 p=vec2(az*2.55,el*5.8)+uCloudOffset;
       vec2 drift=vec2(uTime*.012,uTime*.0014);
       float body=clouds(p+vec2(4.2,-2.2)+drift);
       float streak=clouds(p*vec2(1.35,1.75)+vec2(16.+body*1.8,body*2.6)+drift*1.42);
@@ -250,7 +251,7 @@
         if(u.uTime)gl.uniform1f(u.uTime,t);
         if(u.uSize)gl.uniform2f(u.uSize,w,h);
       }
-      gl.useProgram(backdrop.p);gl.uniform1f(backdrop.uniform.uSunlight,sunlight);
+      gl.useProgram(backdrop.p);gl.uniform1f(backdrop.uniform.uSunlight,sunlight);gl.uniform2fv(backdrop.uniform.uCloudOffset,skyOffset);
       lunarTexture();gl.uniform1i(backdrop.uniform.uLunar,3);
       gl.uniform1f(backdrop.uniform.uNight,lunar.world.night);
       const [mx,my,r]=lunar.disc(flight.active?flight.progress:1);
@@ -291,7 +292,7 @@
     const shore=prepare(scene.shore),rail=prepare(scene.rail),mirror=document.createElement('canvas'),mc=mirror.getContext('2d');
     const atmosphere=document.createElement('canvas');atmosphere.width=480;atmosphere.height=208;
     const ac=atmosphere.getContext('2d'),pixels=ac.createImageData(atmosphere.width,atmosphere.height);
-    function hash(x,y){const h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);}
+    function hash(x,y){const h=Math.sin((x+skyOffset[0])*127.1+(y+skyOffset[1])*311.7)*43758.5453;return h-Math.floor(h);}
     function noise(x,y){
       const i=Math.floor(x),j=Math.floor(y),dx=x-i,dy=y-j,s=dx*dx*(3-2*dx),v=dy*dy*(3-2*dy);
       const a=hash(i,j),b=hash(i+1,j),c=hash(i,j+1),d=hash(i+1,j+1);

@@ -55,7 +55,7 @@ function serviceCopy(service,key){
  return original?.[key]===value ? QQI18n.text(value) : value;
 }
 function serviceName(service){return esc(QQI18n.literal(serviceCopy(service,'name')));}
-function restaurantConfig(){return QQPresets.newWorkspaceConfig({...QQ.DEFAULT,name:RESTAURANT_EXAMPLE,fixedInquiriesEntered:false,services:QQServiceCatalog.starterServices()},'restaurant');}
+function restaurantConfig(seed=QQRandom.workloadSeed()){return QQPresets.newWorkspaceConfig({...QQ.DEFAULT,seed,name:RESTAURANT_EXAMPLE,fixedInquiriesEntered:false,services:QQServiceCatalog.starterServices()},'restaurant');}
 let state=QQ.fresh(restaurantConfig()),saved=[],draft=QQ.clone(state.config),view='setup',stepIndex=0;
 let analyticsTab='overview',contractSearch='',contractFilter='all',contractSort='contribution',contractPage=0;
 const resultsMonths=new WeakMap();
@@ -913,7 +913,7 @@ function openSetupEditor(mode){
  const chosenPath=setupEntryPath,ownBusiness=chosenPath==='business';
  if(setupReturnView){
   if(loading||storeError||recoveryRaw!==null||primaryReadFailed)throw Error('Resolve the current simulator save before starting another scenario.');
-  const prior=QQ.clone(archives),nextState=QQ.fresh(restaurantConfig());
+  const prior=QQ.clone(archives),nextState=QQ.fresh(restaurantConfig(QQRandom.workloadSeed(state.config.seed)));
   MEIQQWorkspace.archive(prior,currentWorkspace(),state.config.name+' · prior scenario · day '+state.day);
   const next={state:nextState,draft:QQ.clone(nextState.config),saved:[],checkpointInfo:[],recoveryFiles:[]};
   MEIQQWorkspace.serialize(next,prior);
@@ -4305,10 +4305,14 @@ document.addEventListener('click',e=>{
   else if(a==='branch'){stop();modal(`<h2 id="dialog-title">Branch this scenario</h2><p>Save the current run, then continue in an independent copy. Any setup draft is kept with the new branch.</p><label class="input-field">Scenario name<input id="branch-name" maxlength="100" value="${esc(state.config.name+' · alternative')}"></label><div class="actions">${btn('Cancel','close')}${btn('Create branch','confirm-branch','primary')}</div>`);render();}
   else if(a==='confirm-branch'){const name=$('#branch-name').value.trim();if(!name)throw Error('Enter a scenario name.');checkpoint();state=QQ.clone(state);state.config.name=name;draft.name=name;closeModal();view='setup';render();}
   else if(a==='load'){if(dirty())throw Error('Apply or cancel setup changes before loading a checkpoint.');stop();const next=QQ.restore(saved[Number(el.dataset.index)]);if(draftRunConfig()!==draft)archiveCurrent('Before loading checkpoint · '+state.config.name);checkpoint();state=next;draft=QQ.clone(state.config);selection=null;render();}
-  else if(a==='restart'){stop();if(dirty()){review();return;}modal(`<h2 id="dialog-title">Restart from day 0?</h2><p>Your current run will be saved as a checkpoint. The new run uses the same applied assumptions and seed.</p><div class="actions">${btn('Cancel','close')}${btn('Save & restart','confirm-restart','primary')}</div>`);render();}
-  else if(a==='confirm-restart'){checkpoint();state=QQ.fresh(state.config);selection=null;inspectorTrail=[];view='map';closeModal();render();}
+  else if(a==='restart'){stop();if(dirty()){review();return;}modal(`<h2 id="dialog-title">Restart from day 0?</h2><p>Your current run will be saved as a checkpoint. Keep your settings and choose a workload.</p><div class="actions">${btn('Cancel','close')}${btn('Replay same workload','confirm-restart')}${btn('Start with a new workload','confirm-restart','primary','data-mode="new-workload"')}</div>`);render();}
+  else if(a==='confirm-restart'){
+   checkpoint();
+   const config=el.dataset.mode==='new-workload'?{...state.config,seed:QQRandom.workloadSeed(state.config.seed)}:state.config;
+   state=QQ.fresh(config);draft.seed=config.seed;selection=null;inspectorTrail=[];view='map';closeModal();render();
+  }
   else if(a==='example'){stop();modal(`<h2 id="dialog-title">Open a worked example?</h2><p>Load a hypothetical studio on day 12, with projects to inspect. Your complete workspace will be preserved inside the app, including checkpoints and unfinished inputs.</p><div class="actions">${btn('Cancel','close')}${btn('Preserve & open example','confirm-example','primary')}</div>`);render();}
-  else if(a==='confirm-example'){archiveCurrent();state=QQ.fresh();saved=[];checkpointInfo=[];recoveryFiles=[];recoveryRaw=null;for(let i=0;i<12;i++)QQ.step(state);draft=QQ.clone(state.config);view='map';selection=null;closeModal();render();}
+  else if(a==='confirm-example'){archiveCurrent();state=QQ.fresh({...QQ.DEFAULT,seed:QQRandom.workloadSeed(state.config.seed)});saved=[];checkpointInfo=[];recoveryFiles=[];recoveryRaw=null;for(let i=0;i<12;i++)QQ.step(state);draft=QQ.clone(state.config);view='map';selection=null;closeModal();render();}
   else if(a==='cash')cashModal();
   else if(a==='fund'){modal(`<h2 id="dialog-title">Add owner funding</h2><p>Cash increases. Revenue and profit do not change.</p><label class="input-field">Amount ($)<input id="funding"${QQI18n.moneyField('$')} type="number" min="0.01" max="100000000" step="0.01" value="1000"></label><div class="actions">${btn('Cancel','close')}${btn('Add funding','confirm-fund','primary')}</div>`);render();}
   else if(a==='confirm-fund'){const f=$('#funding');if(!f.checkValidity())return f.reportValidity();QQ.fund(state,Number(QQI18n.inputValue(f)));closeModal();if(el.dataset.resume==='finish-run'&&runPassage){advanceRun('finish-run');}else render();}
@@ -4886,8 +4890,8 @@ function startMonthSample(){
   const began=performance.now();
   try{
    for(let steps=0;steps<5&&performance.now()-began<8;steps++){
-    const seed=sample.runs.length+1;
-    if(!sample.run)sample.run=QQ.fresh({...config,seed});
+    if(!sample.run)sample.run=QQ.fresh({...config,seed:QQRandom.workloadSeed()});
+    const seed=sample.run.config.seed;
     const run=sample.run,advanced=QQ.step(run);
     if(run.blocked)sample.runs.push({seed,blockedDay:run.day+1,shortfall:run.blocked.gap});
     else if(run.day===30){
@@ -4910,7 +4914,7 @@ function startMonthSample(){
 function monthSampleView(){
  const sample=monthSample?.key===JSON.stringify(state.config)?monthSample:null;
  const ceiling=sampleArrivalCeiling(state.config),title='<h2>First-month replay range</h2>';
- const basis='<p class="helper">Seeds 1–20 each start at day zero with your applied setup and its starting cash. The range shows variation within this model.</p>';
+ const basis='<p class="helper">Each batch draws 20 fresh workload seeds. Every month starts at day zero with your applied setup and starting cash. The range shows variation within this model.</p>';
  if(ceiling>600)return `<section class="panel padded">${title}${basis}<p class="helper">This batch supports up to 600 possible new inquiries per sample month. Your setup allows up to ${ceiling}.</p></section>`;
  if(sample?.status==='running')return `<section class="panel padded">${title}${basis}<p role="status" id="month-sample-progress">${sample.runs.length} of ${SAMPLE_SIZE} sample months checked.</p>${btn('Cancel sample','cancel-sample','small')}</section>`;
  if(sample?.status!=='complete'){
@@ -4928,7 +4932,7 @@ function monthSampleView(){
  }):[];
  const result=rows.length?analyticsTable(['Day-30 measure','Lowest','Median','Highest'],rows):'<p>No sample reached day 30. A day-30 range is unavailable.</p>';
  const issues=blocked.length?`<details data-disclosure="sample-funding"><summary>Funding decisions · ${blocked.length} seeds</summary><ul>${blocked.map(row=>`<li>Seed ${row.seed} · day ${row.blockedDay} · ${dollars.format(row.shortfall)} needed</li>`).join('')}</ul></details>`:'';
- return `<section class="panel padded">${title}${basis}<p><b>${completed.length} of ${SAMPLE_SIZE} reached day 30.</b> ${blocked.length} paused for funding. Day-30 figures use completed months only.</p>${result}${issues}</section>`;
+ return `<section class="panel padded">${title}${basis}<p><b>${completed.length} of ${SAMPLE_SIZE} reached day 30.</b> ${blocked.length} paused for funding. Day-30 figures use completed months only.</p>${result}${issues}${btn('Run 20 sample months','sample-months','soft')}</section>`;
 }
 function simulationAnalyticsView(a,m){
  const max=Math.max(1,...a.monthly.map(r=>Math.max(r.revenue,Math.abs(r.profit))));

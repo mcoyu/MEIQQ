@@ -4,14 +4,14 @@
   'use strict';
   const scene=window.SunsetScene;
   const {banks,bankCenters,clamp,mix,smooth}=scene;
-  const verticalDrift=(bank,time)=>.023*.092*Math.cos(time*.092+bank.seed*.31);
+  const verticalDrift=(bank,time)=>.023*.092*Math.cos(time*.092+bank.pattern*.31);
   function cloudViews(state,weather,aspect,coverage){
     const views=[];
     banks.forEach((bank,index)=>{
       const layer=state[bank.id], time=weather[index].time;
       if(!layer.visible)return;
       const sx=bank.width*Math.max(1,.95/aspect)*layer.scale/100;
-      const sy=bank.height*layer.scale/100, phase=bank.seed*.31;
+      const sy=bank.height*layer.scale/100, phase=bank.pattern*.31;
       const cy=layer.y/100+.023*(Math.sin(time*.092+phase)-Math.sin(phase));
       const period=Math.max(1.36,sx+.18);
       const [left,right]=coverage?coverage(index):[0,1];

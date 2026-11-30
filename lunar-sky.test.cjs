@@ -12,7 +12,7 @@ function environment(){
     })})};
   const window={},context={window,document,MutationObserver:class {observe(){}},
     matchMedia:()=>({addEventListener(){}})};
-  for(const file of ['studio-flight.js','sunset-scene.js','lunar-sky.js']){
+  for(const file of ['random.js','studio-flight.js','sunset-scene.js','lunar-sky.js']){
     vm.runInNewContext(fs.readFileSync(require.resolve('./'+file),'utf8'),context);
   }
   return {host,lunar:window.SunsetScene.lunar,flight:window.StudioFlight,pixels:()=>pixels};
@@ -59,4 +59,12 @@ test('twilight moves the moon in an arc and a reversed descent retains its veloc
   assert.ok(turn>p&&Math.abs(speed-v)<.002);
   [p,v]=flight.glide(turn,speed,0,15,.92);
   assert.ok(p<.001&&Math.abs(v)<.001);
+});
+
+test('an independent sky starts at a sampled lunar phase even at the same wall-clock time',()=>{
+ const {lunar}=environment();
+ const first=lunar.createClock(undefined,()=>.125),second=lunar.createClock(undefined,()=>.625);
+ assert.equal(first.sample(0,'home',0).turn,.125);
+ assert.equal(second.sample(0,'home',0).turn,.625);
+ assert.equal(first.sample(0,'night',1).turn,.125);
 });

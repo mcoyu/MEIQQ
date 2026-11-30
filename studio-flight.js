@@ -21,14 +21,15 @@
   }
   state.glide=glide;
   state.createShotClock=shots=>{
-    let remaining=45+Math.random()*40,index=0;
+    const draw=QQRandom.stream();
+    let remaining=45+draw()*40,index=Math.floor(draw()*shots.length);
     const pose={...shots[0]},keys=Object.keys(pose),speeds=keys.map(()=>0);
     return (dt,watching)=>{
       if(watching&&!state.active){
         remaining-=dt;
         if(remaining<=0){
-          index=(index+1+Math.floor(Math.random()*(shots.length-1)))%shots.length;
-          remaining=55+Math.random()*70;
+          index=(index+1+Math.floor(draw()*(shots.length-1)))%shots.length;
+          remaining=55+draw()*70;
         }
       }
       const next=shots[watching?index:0];

@@ -5,9 +5,13 @@ const vm = require('node:vm');
 const { createHash } = require('node:crypto');
 
 const sceneWindow = {};
-vm.compileFunction(fs.readFileSync(require.resolve('./sunset-scene.js'), 'utf8'), ['window'])(sceneWindow);
-vm.compileFunction(fs.readFileSync(require.resolve('./shard-flight.js'), 'utf8'), ['window'])(sceneWindow);
+vm.compileFunction(fs.readFileSync(require.resolve('./sunset-scene.js'), 'utf8'), ['window','QQRandom'])(sceneWindow,require('./random.js'));
+vm.compileFunction(fs.readFileSync(require.resolve('./shard-flight.js'), 'utf8'), ['window','QQRandom'])(sceneWindow,require('./random.js'));
 const {banks, bankCenters, types, createWeather, createMeteors, cols, rows} = sceneWindow.SunsetScene;
+// These wind and handoff fixtures track specific parcels through known cloud shapes.
+for(const [index,seed] of [31,89,181].entries()){
+  Object.assign(banks[index],{seed,pattern:seed,frontPhase:[.08,.51,.76][index],firstGenus:0});
+}
 const fingerprint = data => createHash('sha256').update(data).digest('hex');
 const water = weather => weather.texture.reduce((sum, value, index) => index%4 === 0 ? sum+value : sum, 0);
 
@@ -291,4 +295,16 @@ test('cloud shading has a continuous interpolation interval between staggered we
   low.advance(.04);assert.equal(low.version,frame);assert.ok(low.blend>phase&&low.blend<1);
   const epoch=low.epoch;low.configure('cirrus',60,true);
   assert.ok(low.epoch>epoch,'an editor change invalidates the previous optical frame');
+});
+
+test('new cloud banks and waterfronts vary while an individual seed reproduces its geometry',()=>{
+ const scene=sceneWindow.SunsetScene,first=scene.createBanks(),next=scene.createBanks();
+ assert.equal(new Set([...first,...next].map(bank=>bank.seed)).size,6);
+ const cloud=bank=>fingerprint(scene.createWeather(bank).texture);
+ assert.equal(cloud(first[0]),cloud(first[0]));
+ assert.notEqual(cloud(first[0]),cloud(next[0]));
+ const world={};
+ vm.compileFunction(fs.readFileSync(require.resolve('./waterfront-model.js'),'utf8'),['window','QQRandom'])(world,require('./random.js'));
+ const river=seed=>fingerprint(Buffer.from(new Float32Array(world.StudioWaterfront.makeWaterfront(seed).shore.faces).buffer));
+ assert.equal(river(42),river(42));assert.notEqual(river(),river());
 });

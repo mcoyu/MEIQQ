@@ -5,11 +5,19 @@ function setup(initial,options={}){
  const document={createElement:()=>({click(){downloads.push(this);}}),documentElement:{dataset:{}},querySelector:s=>elements[s]||(elements[s]={innerHTML:'',textContent:'',className:'',focus(){}}),querySelectorAll:()=>[],addEventListener:(name,fn)=>handlers[name]=fn};
  const setTimeout=(fn)=>{const id=nextTimer++;timeouts.set(id,fn);return id;};
  const clearTimeout=id=>timeouts.delete(id);
- const ctx={crypto:options.noCrypto?undefined:require('node:crypto').webcrypto,document,console,Intl,Blob,URL,TextEncoder,performance:{now:()=>0},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>{if(options.failWrites)throw Error('Quota exceeded');storage.set(k,v);}},setInterval:()=>1,clearInterval:()=>{},setTimeout,clearTimeout,window:{addEventListener:()=>{}}};
+ // Published results use workload 2417. Supply reproducible entropy in the
+ // simulated browser, keeping real UUIDs for identities and storage tests.
+ const webcrypto=require('node:crypto').webcrypto;
+ let word=2417;
+ const fixtureCrypto={randomUUID:()=>webcrypto.randomUUID(),getRandomValues(array){
+  if(array.BYTES_PER_ELEMENT!==4||array.length!==1)return webcrypto.getRandomValues(array);
+  array[0]=word;word=(Math.imul(word,1664525)+1013904223)>>>0;return array;
+ }};
+ const ctx={crypto:options.noCrypto?undefined:options.randomWorkloads?webcrypto:fixtureCrypto,document,console,Intl,Blob,URL,TextEncoder,performance:{now:()=>0},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>{if(options.failWrites)throw Error('Quota exceeded');storage.set(k,v);}},setInterval:()=>1,clearInterval:()=>{},setTimeout,clearTimeout,window:{addEventListener:()=>{}}};
  if(options.indexedDB)ctx.indexedDB=options.indexedDB;
  vm.createContext(ctx);
  if(options.built){for(const script of fs.readFileSync('MEIQQ.html','utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))vm.runInContext(script[1],ctx);}
- else {for(const file of ['zh-CN.js','i18n.js','validation.js','engine.js','service-catalog.js','preset-evidence.js','presets.js','comparison-report.js','workspace.js','storage.js','studio.js','studio-seeds.js','studio-session.js','studio-view.js','jobs.js','jobs-view.js','jobs-controller.js','planner.js','planner-explorer.js','planner-studio.js','planner-bridge.js','planner-view.js','planner-controller.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx);}
+ else {for(const file of ['zh-CN.js','i18n.js','random.js','validation.js','engine.js','service-catalog.js','preset-evidence.js','presets.js','comparison-report.js','workspace.js','storage.js','studio.js','studio-seeds.js','studio-session.js','studio-view.js','jobs.js','jobs-view.js','jobs-controller.js','planner.js','planner-explorer.js','planner-studio.js','planner-bridge.js','planner-view.js','planner-controller.js','app.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx);}
 
  const click=(action,other={})=>handlers.click({target:{closest:()=>({dataset:{action,...other}})}});
  const runNextTimer=()=>{const entry=timeouts.entries().next().value;if(!entry)return false;timeouts.delete(entry[0]);entry[1]();return true;};

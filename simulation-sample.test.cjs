@@ -19,7 +19,7 @@ test('opt-in month sample runs independent reproducible seeds without editing th
  ui.click('sample-months');assert.equal(read(ui,'monthSample.runs.length'),0);
  ui.drainTimers(300);
  const runs=JSON.parse(read(ui,'JSON.stringify(monthSample.runs)'));
- assert.deepEqual(runs.map(r=>r.seed),Array.from({length:20},(_,i)=>i+1));
+ assert.equal(new Set(runs.map(r=>r.seed)).size,20);
  const config=JSON.parse(read(ui,'JSON.stringify(state.config)'));
  for(const row of runs){
   const replay=q.fresh({...config,seed:row.seed});
@@ -30,6 +30,9 @@ test('opt-in month sample runs independent reproducible seeds without editing th
  }
  assert.match(read(ui,'monthSampleView()'),/20 of 20 reached day 30/);
  assert.match(read(ui,'monthSampleView()'),/Median/);
+ ui.click('sample-months');ui.drainTimers(300);
+ const next=read(ui,'monthSample.runs.map(row=>row.seed)');
+ assert.equal(new Set([...runs.map(r=>r.seed),...next]).size,40);
  assert.equal(read(ui,'JSON.stringify(currentWorkspace())'),before);assert.deepEqual([...ui.storage],saved);
 });
 
@@ -44,6 +47,8 @@ test('sample cancellation yields promptly and leaving stats stops the batch',()=
 
 test('cash-blocked sample seeds are reported separately from day-30 ranges',()=>{
  const ui=openStats();
+ // This fixture contains four solvent and sixteen cash-blocked workloads.
+ read(ui,'let fixtureSeed=0;QQRandom.workloadSeed=()=>++fixtureSeed');
  read(ui,'state=QQ.fresh({...state.config,startingCash:10,deposit:0,overhead:0});draft=QQ.clone(state.config);render()');
  ui.click('sample-months');ui.drainTimers(300);
  assert.match(read(ui,'monthSampleView()'),/4 of 20 reached day 30/);
@@ -64,4 +69,22 @@ test('high-volume batch guard leaves the configured live workload intact',()=>{
  assert.match(read(ui,'monthSampleView()'),/up to 600 possible new inquiries/);
  ui.click('sample-months');
  assert.equal(read(ui,'monthSample'),null);assert.equal(read(ui,'state.config.leadsPerHour'),100);
+});
+
+test('new workloads draw fresh seeds while a saved run and an explicit replay retain theirs',async()=>{
+ const ui=setup(undefined,{built:true,randomWorkloads:true});
+ await read(ui,'appReady');
+ const original=read(ui,'state.config.seed');
+ ui.click('start-restaurant');ui.click('enter-setup',{mode:'guided'});ui.click('view',{view:'map'});
+ ui.click('restart');ui.click('confirm-restart',{mode:'new-workload'});ui.drainTimers();
+ const fresh=read(ui,'state.config.seed');
+ assert.notEqual(fresh,original);
+ assert.equal(read(ui,'draft.seed'),fresh);
+ assert.equal(read(ui,'dirty()'),false);
+ const reopened=setup([...ui.storage],{built:true,randomWorkloads:true});
+ await read(reopened,'appReady');
+ assert.equal(read(reopened,'state.config.seed'),fresh);
+ reopened.click('restart');reopened.click('confirm-restart');
+ assert.equal(read(reopened,'state.config.seed'),fresh);
+ assert.equal(read(reopened,'state.workloadId'),'model2-seed-'+fresh);
 });

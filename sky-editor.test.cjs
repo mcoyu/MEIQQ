@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const script=fs.readFileSync(require.resolve('./sky-editor.js'),'utf8');
 const scene={};
-vm.compileFunction(fs.readFileSync(require.resolve('./sunset-scene.js'),'utf8'),['window'])(scene);
+vm.compileFunction(fs.readFileSync(require.resolve('./sunset-scene.js'),'utf8'),['window','QQRandom'])(scene,require('./random.js'));
 const key='qq-studio-sunset-v1';
 
 function editor(storage){

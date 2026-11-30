@@ -13,9 +13,8 @@
     }
     return lamps;
   }
-  function makeWaterfront(){
-    let seed=13871;
-    function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+  function makeWaterfront(seed){
+    const random=QQRandom.stream(seed);
     const between=(a,b)=>a+(b-a)*random();
     const color=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
     const tint=(c,k)=>c.map(v=>Math.min(1,v*k));

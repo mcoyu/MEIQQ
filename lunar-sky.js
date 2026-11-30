@@ -8,7 +8,8 @@
     const angle=tau*turn,side=Math.sin(angle),front=-Math.cos(angle);
     return {x:side*.9701,y:side*.2425,z:front,fraction:(1+front)*.5};
   }
-  function createClock(initialPhase=(Date.now()/1000/month)%1,random=Math.random){
+  function createClock(initialPhase,random=QQRandom.stream()){
+    initialPhase??=random();
     // Daylight, dusk, night and dawn have separate, variable lengths.
     const lengths=[[75,145],[90,160],[110,215],[100,180]];
     const duration=i=>mix(...lengths[i],random());
@@ -56,14 +57,16 @@
   let surface,canvas,ctx,image,key='',version=0;
   function bakeSurface(){
     surface=new Float32Array(size*size*5);
-    const craters=Array.from({length:55},(_,i)=>[hash(i,2)*1.96-.98,hash(i,3)*1.96-.98,.018+.075*hash(i,4)**3]);
+    const draw=QQRandom.stream();
+    const craters=Array.from({length:55},()=>[draw()*1.96-.98,draw()*1.96-.98,.018+.075*draw()**3]);
+    const grain=draw()*2048;
     const seas=[[-.29,.31,.39,.28],[.16,.37,.28,.19],[.36,.13,.23,.17],[-.44,-.13,.19,.24],[.03,-.13,.19,.16]];
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){
       const k=(y*size+x)*5,nx=2*(x+.5)/size-1,ny=1-2*(y+.5)/size;
       const r=Math.hypot(nx,ny);
       if(r>=1)continue;
       const nz=Math.sqrt(1-r*r);
-      let albedo=.91+.08*(hash(x,y)-.5),dx=nx,dy=ny;
+      let albedo=.91+.08*(hash(x+grain,y)-.5),dx=nx,dy=ny;
       for(const [cx,cy,rx,ry] of seas){
         const dist=Math.hypot((nx-cx)/rx,(ny-cy)/ry)+.08*Math.sin(nx*37+ny*13);
         albedo-=.15*(1-smooth((dist-.57)/.49));

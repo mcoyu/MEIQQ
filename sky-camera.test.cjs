@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs');
 const window={};
-for(const file of ['sunset-scene.js','sky-camera.js'])vm.compileFunction(fs.readFileSync(require.resolve('./'+file),'utf8'),['window'])(window);
+for(const file of ['sunset-scene.js','sky-camera.js'])vm.compileFunction(fs.readFileSync(require.resolve('./'+file),'utf8'),['window','QQRandom'])(window,require('./random.js'));
 const make=window.SunsetScene.createSkyCamera;
 const close=(a,b,epsilon=1e-5)=>assert.ok(Math.abs(a-b)<epsilon,`${a} differs from ${b}`);
 

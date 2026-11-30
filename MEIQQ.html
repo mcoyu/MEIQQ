@@ -5304,6 +5304,9 @@ globalThis.QQChinese = {
   "Responsible person": "负责人",
   "Responsible: {0} · Target delivery: {1}": "负责人：{0} · 目标交付时间：{1}",
   "Restart and {0}": "重启并{0}",
+  "Your current run will be saved as a checkpoint. Keep your settings and choose a workload.": "当前运行将保存为检查点。保留设置并选择工作量。",
+  "Replay same workload": "重放相同的工作量",
+  "Start with a new workload": "使用新工作量开始",
   "Restart from day 0?": "从第0天重新开始吗？",
   "Restart run": "重新开始模拟",
   "Restaurant everyday starter": "餐厅每日基础业务",
@@ -5524,7 +5527,7 @@ globalThis.QQChinese = {
   "See {0} unfinished {1} at day {2}": "第 {2} 天还有 {0} 项未完成的 {1}",
   "Seed": "种子",
   "Seed {0} · day {1} · {2} needed": "种子{0} · 第{1}天 · 需要{2}",
-  "Seeds 1–20 each start at day zero with your applied setup and its starting cash. The range shows variation within this model.": "种子1-20，从初始日开始，您的设置及其初始资金。该范围显示了该模型内的变化。",
+  "Each batch draws 20 fresh workload seeds. Every month starts at day zero with your applied setup and starting cash. The range shows variation within this model.": "每批随机生成 20 个新的工作量种子。每个样本月都从第 0 天开始，采用您已应用的设置和初始资金。此范围反映模型中的变化。",
   "Select a job first.": "先选择一个项目。",
   "Select a plan first.": "首先选择一个计划。",
   "Select an idea first.": "首先选择一个想法。",
@@ -7372,6 +7375,44 @@ globalThis.QQChinese = {
   }
 
   root.QQI18n = {get language() {return language;}, text, literal, localize, html, report, syncDocument, choose, yuan, moneyField, inputValue, rateNote};
+})(globalThis);
+</script><script>/* Allocate seeds at creation time. Animation frames and simulation steps draw
+   from the instance's stream so a repaint never changes an existing asset. */
+(function(root){
+  'use strict';
+  const range=0x100000000, issued=new Map();
+  function freshSeed(limit=range){
+    if(!Number.isInteger(limit)||limit<1||limit>range)throw RangeError('Invalid seed range');
+    let used=issued.get(limit);
+    if(!used){used=new Set();issued.set(limit,used);}
+    if(used.size===limit)used.clear();
+    const word=new Uint32Array(1),ceiling=range-range%limit;
+    let value;
+    do{
+      if(root.crypto?.getRandomValues)root.crypto.getRandomValues(word);
+      else word[0]=Math.floor(Math.random()*range);
+      value=word[0];
+    }while(value>=ceiling||used.has(value%limit));
+    const seed=value%limit;
+    used.add(seed);
+    return seed;
+  }
+  function stream(seed=freshSeed()){
+    return ()=>{
+      seed=(seed+0x6d2b79f5)|0;
+      let t=Math.imul(seed^(seed>>>15),1|seed);
+      t=(t+Math.imul(t^(t>>>7),61|t))^t;
+      return ((t^(t>>>14))>>>0)/range;
+    };
+  }
+  function workloadSeed(previous){
+    let seed;
+    do{seed=freshSeed(1000000001);}while(seed===previous);
+    return seed;
+  }
+  const api={freshSeed,stream,workloadSeed};
+  if(typeof module!=='undefined')module.exports=api;
+  else root.QQRandom=api;
 })(globalThis);
 </script><script>/* Saved-run validation. No imported data reaches the UI before this boundary. */
 (function(root) {
@@ -12702,6 +12743,7 @@ const api={render};root.QQPlannerView=api;if(typeof module!=='undefined'&&module
 </script><script>/* Offline planner interaction. All amounts remain editable assumptions. */
 (function(root){
  'use strict';
+ const Random=typeof module!=='undefined'?require('./random.js'):root.QQRandom;
  const Model=typeof module!=='undefined'?require('./planner.js'):root.QQPlanner;
  const View=typeof module!=='undefined'?require('./planner-view.js'):root.QQPlannerView;
  const Bridge=typeof module!=='undefined'?require('./planner-bridge.js'):root.QQPlannerBridge;
@@ -12742,7 +12784,8 @@ const api={render};root.QQPlannerView=api;if(typeof module!=='undefined'&&module
   function importFile(){const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=async()=>{try{const file=input.files?.[0];if(!file)return;if(file.size>Model.MAX_BYTES)throw Error('Choose a Planner backup smaller than 8 MiB.');previewImport(await file.text());}catch(e){reportError(e.message||'The Planner backup could not be opened.');}};input.click();}
   function reviewBridge(id){
    bridgePlan=clone(plan(id));bridgeInputs=Object.fromEntries(Bridge.FIELDS.map(([key])=>[key,'']));const review=Bridge.inspect(bridgePlan);
-   modal(`<h2 id="dialog-title">Review a simulator copy</h2><p>This creates a separate setup draft. Your current run and previous setup will be preserved. No real jobs or Studio ideas are changed.</p>${review.supported?`<div class="tablewrap"><table><tbody>${review.mapping.map(([label,value])=>`<tr><th scope="row">${esc(label)}</th><td>${esc(value)}</td></tr>`).join('')}</tbody></table></div><p class="banner warn">These are new simulation assumptions, not a forecast. Complete every field, then explicitly copy. You can review all simulator settings before applying.</p><div class="planner-fields">${Bridge.FIELDS.map(([key,label,min,max,whole])=>`<label class="input-field" for="planner-bridge-${key}"><span>${esc(label)}</span><input id="planner-bridge-${key}" data-planner-bridge="${key}"${root.QQI18n?.moneyField(label)||''} type="text" inputmode="${whole?'numeric':'decimal'}" placeholder="To confirm" value=""><small>${key==='startingCash'&&root.QQI18n?.language==='zh-CN'?root.QQI18n.yuan(min)+'–'+root.QQI18n.yuan(max):min+'–'+max}${whole?' · whole number':''}</small></label>`).join('')}</div><p class="helper">Cash and payment timing can make completed work differ from this capacity plan. The design-team and review labels are a simplified representation of your chosen roles.</p>`:`<div class="banner warn"><b>This workflow cannot be copied faithfully yet.</b><ul>${review.reasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul>Keep using the planner for this mix. No settings have been changed.</div>`}<div class="actions">${btn('Close','close')}${review.supported?btn('Copy to simulator draft','planner-confirm-bridge','primary'):''}</div>`);
+   if(review.supported)bridgeInputs.seed=String(Random.workloadSeed());
+   modal(`<h2 id="dialog-title">Review a simulator copy</h2><p>This creates a separate setup draft. Your current run and previous setup will be preserved. No real jobs or Studio ideas are changed.</p>${review.supported?`<div class="tablewrap"><table><tbody>${review.mapping.map(([label,value])=>`<tr><th scope="row">${esc(label)}</th><td>${esc(value)}</td></tr>`).join('')}</tbody></table></div><p class="banner warn">These are new simulation assumptions, not a forecast. Complete every field, then explicitly copy. You can review all simulator settings before applying.</p><div class="planner-fields">${Bridge.FIELDS.map(([key,label,min,max,whole])=>`<label class="input-field" for="planner-bridge-${key}"><span>${esc(label)}</span><input id="planner-bridge-${key}" data-planner-bridge="${key}"${root.QQI18n?.moneyField(label)||''} type="text" inputmode="${whole?'numeric':'decimal'}" placeholder="To confirm" value="${esc(bridgeInputs[key])}"><small>${key==='startingCash'&&root.QQI18n?.language==='zh-CN'?root.QQI18n.yuan(min)+'–'+root.QQI18n.yuan(max):min+'–'+max}${whole?' · whole number':''}</small></label>`).join('')}</div><p class="helper">Cash and payment timing can make completed work differ from this capacity plan. The design-team and review labels are a simplified representation of your chosen roles.</p>`:`<div class="banner warn"><b>This workflow cannot be copied faithfully yet.</b><ul>${review.reasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul>Keep using the planner for this mix. No settings have been changed.</div>`}<div class="actions">${btn('Close','close')}${review.supported?btn('Copy to simulator draft','planner-confirm-bridge','primary'):''}</div>`);
   }
   function action(name,data={}){
    ready();ui.error='';const id=data.id||data.planId||ui.selectedId;let changed=false;
@@ -12830,14 +12873,15 @@ const api={render};root.QQPlannerView=api;if(typeof module!=='undefined'&&module
   }
   state.glide=glide;
   state.createShotClock=shots=>{
-    let remaining=45+Math.random()*40,index=0;
+    const draw=QQRandom.stream();
+    let remaining=45+draw()*40,index=Math.floor(draw()*shots.length);
     const pose={...shots[0]},keys=Object.keys(pose),speeds=keys.map(()=>0);
     return (dt,watching)=>{
       if(watching&&!state.active){
         remaining-=dt;
         if(remaining<=0){
-          index=(index+1+Math.floor(Math.random()*(shots.length-1)))%shots.length;
-          remaining=55+Math.random()*70;
+          index=(index+1+Math.floor(draw()*(shots.length-1)))%shots.length;
+          remaining=55+draw()*70;
         }
       }
       const next=shots[watching?index:0];
@@ -12992,7 +13036,7 @@ function serviceCopy(service,key){
  return original?.[key]===value ? QQI18n.text(value) : value;
 }
 function serviceName(service){return esc(QQI18n.literal(serviceCopy(service,'name')));}
-function restaurantConfig(){return QQPresets.newWorkspaceConfig({...QQ.DEFAULT,name:RESTAURANT_EXAMPLE,fixedInquiriesEntered:false,services:QQServiceCatalog.starterServices()},'restaurant');}
+function restaurantConfig(seed=QQRandom.workloadSeed()){return QQPresets.newWorkspaceConfig({...QQ.DEFAULT,seed,name:RESTAURANT_EXAMPLE,fixedInquiriesEntered:false,services:QQServiceCatalog.starterServices()},'restaurant');}
 let state=QQ.fresh(restaurantConfig()),saved=[],draft=QQ.clone(state.config),view='setup',stepIndex=0;
 let analyticsTab='overview',contractSearch='',contractFilter='all',contractSort='contribution',contractPage=0;
 const resultsMonths=new WeakMap();
@@ -13850,7 +13894,7 @@ function openSetupEditor(mode){
  const chosenPath=setupEntryPath,ownBusiness=chosenPath==='business';
  if(setupReturnView){
   if(loading||storeError||recoveryRaw!==null||primaryReadFailed)throw Error('Resolve the current simulator save before starting another scenario.');
-  const prior=QQ.clone(archives),nextState=QQ.fresh(restaurantConfig());
+  const prior=QQ.clone(archives),nextState=QQ.fresh(restaurantConfig(QQRandom.workloadSeed(state.config.seed)));
   MEIQQWorkspace.archive(prior,currentWorkspace(),state.config.name+' · prior scenario · day '+state.day);
   const next={state:nextState,draft:QQ.clone(nextState.config),saved:[],checkpointInfo:[],recoveryFiles:[]};
   MEIQQWorkspace.serialize(next,prior);
@@ -17242,10 +17286,14 @@ document.addEventListener('click',e=>{
   else if(a==='branch'){stop();modal(`<h2 id="dialog-title">Branch this scenario</h2><p>Save the current run, then continue in an independent copy. Any setup draft is kept with the new branch.</p><label class="input-field">Scenario name<input id="branch-name" maxlength="100" value="${esc(state.config.name+' · alternative')}"></label><div class="actions">${btn('Cancel','close')}${btn('Create branch','confirm-branch','primary')}</div>`);render();}
   else if(a==='confirm-branch'){const name=$('#branch-name').value.trim();if(!name)throw Error('Enter a scenario name.');checkpoint();state=QQ.clone(state);state.config.name=name;draft.name=name;closeModal();view='setup';render();}
   else if(a==='load'){if(dirty())throw Error('Apply or cancel setup changes before loading a checkpoint.');stop();const next=QQ.restore(saved[Number(el.dataset.index)]);if(draftRunConfig()!==draft)archiveCurrent('Before loading checkpoint · '+state.config.name);checkpoint();state=next;draft=QQ.clone(state.config);selection=null;render();}
-  else if(a==='restart'){stop();if(dirty()){review();return;}modal(`<h2 id="dialog-title">Restart from day 0?</h2><p>Your current run will be saved as a checkpoint. The new run uses the same applied assumptions and seed.</p><div class="actions">${btn('Cancel','close')}${btn('Save & restart','confirm-restart','primary')}</div>`);render();}
-  else if(a==='confirm-restart'){checkpoint();state=QQ.fresh(state.config);selection=null;inspectorTrail=[];view='map';closeModal();render();}
+  else if(a==='restart'){stop();if(dirty()){review();return;}modal(`<h2 id="dialog-title">Restart from day 0?</h2><p>Your current run will be saved as a checkpoint. Keep your settings and choose a workload.</p><div class="actions">${btn('Cancel','close')}${btn('Replay same workload','confirm-restart')}${btn('Start with a new workload','confirm-restart','primary','data-mode="new-workload"')}</div>`);render();}
+  else if(a==='confirm-restart'){
+   checkpoint();
+   const config=el.dataset.mode==='new-workload'?{...state.config,seed:QQRandom.workloadSeed(state.config.seed)}:state.config;
+   state=QQ.fresh(config);draft.seed=config.seed;selection=null;inspectorTrail=[];view='map';closeModal();render();
+  }
   else if(a==='example'){stop();modal(`<h2 id="dialog-title">Open a worked example?</h2><p>Load a hypothetical studio on day 12, with projects to inspect. Your complete workspace will be preserved inside the app, including checkpoints and unfinished inputs.</p><div class="actions">${btn('Cancel','close')}${btn('Preserve & open example','confirm-example','primary')}</div>`);render();}
-  else if(a==='confirm-example'){archiveCurrent();state=QQ.fresh();saved=[];checkpointInfo=[];recoveryFiles=[];recoveryRaw=null;for(let i=0;i<12;i++)QQ.step(state);draft=QQ.clone(state.config);view='map';selection=null;closeModal();render();}
+  else if(a==='confirm-example'){archiveCurrent();state=QQ.fresh({...QQ.DEFAULT,seed:QQRandom.workloadSeed(state.config.seed)});saved=[];checkpointInfo=[];recoveryFiles=[];recoveryRaw=null;for(let i=0;i<12;i++)QQ.step(state);draft=QQ.clone(state.config);view='map';selection=null;closeModal();render();}
   else if(a==='cash')cashModal();
   else if(a==='fund'){modal(`<h2 id="dialog-title">Add owner funding</h2><p>Cash increases. Revenue and profit do not change.</p><label class="input-field">Amount ($)<input id="funding"${QQI18n.moneyField('$')} type="number" min="0.01" max="100000000" step="0.01" value="1000"></label><div class="actions">${btn('Cancel','close')}${btn('Add funding','confirm-fund','primary')}</div>`);render();}
   else if(a==='confirm-fund'){const f=$('#funding');if(!f.checkValidity())return f.reportValidity();QQ.fund(state,Number(QQI18n.inputValue(f)));closeModal();if(el.dataset.resume==='finish-run'&&runPassage){advanceRun('finish-run');}else render();}
@@ -17823,8 +17871,8 @@ function startMonthSample(){
   const began=performance.now();
   try{
    for(let steps=0;steps<5&&performance.now()-began<8;steps++){
-    const seed=sample.runs.length+1;
-    if(!sample.run)sample.run=QQ.fresh({...config,seed});
+    if(!sample.run)sample.run=QQ.fresh({...config,seed:QQRandom.workloadSeed()});
+    const seed=sample.run.config.seed;
     const run=sample.run,advanced=QQ.step(run);
     if(run.blocked)sample.runs.push({seed,blockedDay:run.day+1,shortfall:run.blocked.gap});
     else if(run.day===30){
@@ -17847,7 +17895,7 @@ function startMonthSample(){
 function monthSampleView(){
  const sample=monthSample?.key===JSON.stringify(state.config)?monthSample:null;
  const ceiling=sampleArrivalCeiling(state.config),title='<h2>First-month replay range</h2>';
- const basis='<p class="helper">Seeds 1–20 each start at day zero with your applied setup and its starting cash. The range shows variation within this model.</p>';
+ const basis='<p class="helper">Each batch draws 20 fresh workload seeds. Every month starts at day zero with your applied setup and starting cash. The range shows variation within this model.</p>';
  if(ceiling>600)return `<section class="panel padded">${title}${basis}<p class="helper">This batch supports up to 600 possible new inquiries per sample month. Your setup allows up to ${ceiling}.</p></section>`;
  if(sample?.status==='running')return `<section class="panel padded">${title}${basis}<p role="status" id="month-sample-progress">${sample.runs.length} of ${SAMPLE_SIZE} sample months checked.</p>${btn('Cancel sample','cancel-sample','small')}</section>`;
  if(sample?.status!=='complete'){
@@ -17865,7 +17913,7 @@ function monthSampleView(){
  }):[];
  const result=rows.length?analyticsTable(['Day-30 measure','Lowest','Median','Highest'],rows):'<p>No sample reached day 30. A day-30 range is unavailable.</p>';
  const issues=blocked.length?`<details data-disclosure="sample-funding"><summary>Funding decisions · ${blocked.length} seeds</summary><ul>${blocked.map(row=>`<li>Seed ${row.seed} · day ${row.blockedDay} · ${dollars.format(row.shortfall)} needed</li>`).join('')}</ul></details>`:'';
- return `<section class="panel padded">${title}${basis}<p><b>${completed.length} of ${SAMPLE_SIZE} reached day 30.</b> ${blocked.length} paused for funding. Day-30 figures use completed months only.</p>${result}${issues}</section>`;
+ return `<section class="panel padded">${title}${basis}<p><b>${completed.length} of ${SAMPLE_SIZE} reached day 30.</b> ${blocked.length} paused for funding. Day-30 figures use completed months only.</p>${result}${issues}${btn('Run 20 sample months','sample-months','soft')}</section>`;
 }
 function simulationAnalyticsView(a,m){
  const max=Math.max(1,...a.monthly.map(r=>Math.max(r.revenue,Math.abs(r.profit))));
@@ -17893,27 +17941,19 @@ function simulationAnalyticsView(a,m){
     const i=Math.floor(x), j=Math.floor(y), u=smooth(x-i), v=smooth(y-j);
     return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v)-.5;
   }
-  function random(seed) {
-    return () => {
-      seed=(seed+0x6d2b79f5)|0;
-      let t=Math.imul(seed^(seed>>>15),1|seed);
-      t=(t+Math.imul(t^(t>>>7),61|t))^t;
-      return ((t^(t>>>14))>>>0)/4294967296;
-    };
-  }
   // A passage holds its subject, then dissolves into a different one. Draw
   // each next duration and destination as needed, without a repeating playlist.
-  function createPassages(choices,rand,minimum,maximum){
+  function createPassages(choices,rand,minimum,maximum,first=0){
     const subjects=[...new Set(choices)];
     function following(current){
       const offset=1+Math.floor(rand()*(subjects.length-1));
       return (current+offset)%subjects.length;
     }
-    let index=0,next=following(index),elapsed=0,duration=mix(minimum,maximum,rand());
-    const passage={from:subjects[index],to:subjects[next],blend:0,advance(dt){
+    let index=first,next=following(index),elapsed=0,duration=mix(minimum,maximum,rand());
+    const passage={generation:0,from:subjects[index],to:subjects[next],blend:0,advance(dt){
       elapsed+=dt;
       while(elapsed>=duration){
-        elapsed-=duration;index=next;next=following(index);
+        elapsed-=duration;index=next;next=following(index);passage.generation++;
         duration=mix(minimum,maximum,rand());
       }
       passage.from=subjects[index];passage.to=subjects[next];
@@ -17921,11 +17961,11 @@ function simulationAnalyticsView(a,m){
     }};
     return passage;
   }
-  function createDaylight(){
-    const levels=[-.82,-.28,.34,.91],start=Math.floor(Math.random()*levels.length);
-    const passage=createPassages([...levels.slice(start),...levels.slice(0,start)],Math.random,80,155);
+  function createDaylight(rand=QQRandom.stream()){
+    const levels=[-.82,-.28,.34,.91],start=Math.floor(rand()*levels.length);
+    const passage=createPassages([...levels.slice(start),...levels.slice(0,start)],rand,80,155);
     // Enter an already unfolding sky, including on the first frame.
-    passage.advance(45+Math.random()*65);
+    passage.advance(45+rand()*65);
     return dt=>{
       passage.advance(dt);
       return mix(passage.from,passage.to,passage.blend);
@@ -17945,11 +17985,20 @@ function simulationAnalyticsView(a,m){
     cumulus:       {label:'Cumulus',       height:.36, lift:.87, shear:.23, optical:1.40},
     cumulonimbus:  {label:'Cumulonimbus',  height:.71, lift:1.0, shear:.68, optical:1.76}
   };
-  const banks = [
-    {id:'west',seed:31,width:.95,height:.65,drift:.017,frontPhase:.08,cycle:['cumulus','cumulonimbus','altostratus','altocumulus','cirrocumulus']},
-    {id:'east',seed:89,width:.72,height:.47,drift:.010,frontPhase:.51,cycle:['cirrus','cirrostratus','cirrocumulus','altocumulus','cirrus']},
-    {id:'low',seed:181,width:.83,height:.35,drift:.023,frontPhase:.76,cycle:['altocumulus','stratocumulus','stratus','nimbostratus','altostratus','cumulus']}
+  const bankLayouts = [
+    {id:'west',width:.95,height:.65,drift:.017,cycle:['cumulus','cumulonimbus','altostratus','altocumulus','cirrocumulus']},
+    {id:'east',width:.72,height:.47,drift:.010,cycle:['cirrus','cirrostratus','cirrocumulus','altocumulus','cirrus']},
+    {id:'low',width:.83,height:.35,drift:.023,cycle:['altocumulus','stratocumulus','stratus','nimbostratus','altostratus','cumulus']}
   ];
+  function createBanks(){
+    return bankLayouts.map(layout=>{
+      const seed=QQRandom.freshSeed(),draw=QQRandom.stream(seed);
+      // Keep spatial coordinates small enough for the GPU to resolve fine grain.
+      return {...layout,seed,pattern:draw()*2048,frontPhase:draw(),
+        firstGenus:Math.floor(draw()*new Set(layout.cycle).size)};
+    });
+  }
+  const banks=createBanks();
   const defaults = {
     west:{visible:true,type:'auto',x:17,y:25,scale:100,spacing:20},
     east:{visible:true,type:'auto',x:96,y:32,scale:100,spacing:16},
@@ -18026,8 +18075,8 @@ function simulationAnalyticsView(a,m){
   }
 
   function createWeather(bank) {
-    const size=COLS*ROWS, rand=random(bank.seed);
-    const formations=createPassages(bank.cycle,random(bank.seed+197),105,205);
+    const size=COLS*ROWS, rand=QQRandom.stream(bank.seed);
+    const formations=createPassages(bank.cycle,QQRandom.stream(bank.seed+197),105,205,bank.firstGenus);
     let water=new Float32Array(size), nextWater=new Float32Array(size);
     let vapor=new Float32Array(size), nextVapor=new Float32Array(size);
     // Condensate torn off the rim outlives the narrow neck that supplied it.
@@ -18039,7 +18088,7 @@ function simulationAnalyticsView(a,m){
     let nextFlowX=new Float32Array(size), nextFlowY=new Float32Array(size);
     const grain=new Float32Array(size);
     for(let j=0;j<ROWS;j++)for(let i=0;i<COLS;i++)
-      grain[j*COLS+i]=noise(i*.086+bank.seed,j*.12)+.37*noise(i*.25,j*.31+bank.seed);
+      grain[j*COLS+i]=noise(i*.086+bank.pattern,j*.12)+.37*noise(i*.25,j*.31+bank.pattern);
     const texture=new Uint8Array(size*4);
     // Deposit the condensed parcels into a coarser grid. In a new updraft the
     // first isolated chips arrive before enough have gathered to form a body.
@@ -18058,7 +18107,7 @@ function simulationAnalyticsView(a,m){
       const localCurl=sample(curl,x,y);
       const strength=.82+.25*profile.lift+.15*Math.min(1,Math.abs(localCurl));
       gust={x,y,rx,ry,tx:dx/rx/length,ty:dy/ry/length,start:time,
-        sign:Math.abs(localCurl)>.12?Math.sign(localCurl):(Math.sin(bank.seed+time*.37)>0?1:-1),
+        sign:Math.abs(localCurl)>.12?Math.sign(localCurl):(Math.sin(bank.pattern+time*.37)>0?1:-1),
         strength,build:1.45+.65*(1-profile.lift),rise:1.9+.45*profile.shear};
       return gust;
     }
@@ -18068,14 +18117,16 @@ function simulationAnalyticsView(a,m){
       parcels.push({x,y,seed,depth,angle,mass:0,loose:0,home:y,
         dx:0,dy:0,heading:0,yawRate:0,roll:angle,spin:0});
     }
-    function shape(name){
-      if(!shapes.has(name)){
+    function shape(name,generation){
+      const cached=shapes.get(name);
+      if(cached?.generation!==generation){
+        const pattern=generation>0?QQRandom.stream(bank.seed+generation)()*2048:bank.pattern;
         const data=new Float32Array(size);
         for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)
-          data[y*COLS+x]=morphology(name,x/(COLS-1),y/(ROWS-1),bank.seed);
-        shapes.set(name,data);
+          data[y*COLS+x]=morphology(name,x/(COLS-1),y/(ROWS-1),pattern);
+        shapes.set(name,{generation,data});
       }
-      return shapes.get(name);
+      return shapes.get(name).data;
     }
     function gatherParcels(){
       deposit.fill(0);
@@ -18096,15 +18147,17 @@ function simulationAnalyticsView(a,m){
       const first=form==='auto'?formations.from:form;
       const blend=form==='auto'?formations.blend:0;
       const second=blend?formations.to:first;
-      const a=shape(first), b=shape(second), pa=types[first], pb=types[second];
+      const generation=form==='auto'?formations.generation:-1;
+      const a=shape(first,generation), b=blend?shape(second,generation+1):a;
+      const pa=types[first], pb=types[second];
       profile={};
       for(const key of ['height','lift','shear','optical'])profile[key]=mix(pa[key],pb[key],blend);
-      const moisture=humidity/55, phase=time*.13+bank.seed;
-      const passage=time/(24+bank.seed%9)+bank.frontPhase, turn=Math.floor(passage), age=fract(passage);
+      const moisture=humidity/55, phase=time*.13+bank.pattern;
+      const passage=time/(24+bank.pattern%9)+bank.frontPhase, turn=Math.floor(passage), age=fract(passage);
       const split=smooth(age/.26)*(1-smooth((age-.65)/.35));
       const gather=smooth((age-.12)/.30)*(1-smooth((age-.76)/.24));
       const frontX=.24+.49*age, lift=profile.lift, shear=profile.shear;
-      const wave=turn*2.4+bank.seed*.47, curlY=.49+.06*Math.sin(wave);
+      const wave=turn*2.4+bank.pattern*.47, curlY=.49+.06*Math.sin(wave);
       const updraftX=frontX+.18+.04*shear;
       const updraftY=curlY-.09-.11*lift+.045*Math.cos(wave+.9);
       const rx=.13+.07*shear, ry=.075+.095*lift;
@@ -18112,7 +18165,7 @@ function simulationAnalyticsView(a,m){
       // travel at different speeds, so a pocket of copper can form and unwind.
       const billows=[];
       for(let n=0;n<3;n++){
-        const t=time*(.12+.025*n)+bank.seed*.7+n*2.22;
+        const t=time*(.12+.025*n)+bank.pattern*.7+n*2.22;
         billows.push({x:.18+.31*n+.085*Math.sin(t*.64),y:.51+.095*Math.sin(t*.78+n),
           rx:.21+.055*shear,ry:.19+.085*lift,
           turn:(n===1?-1:1)*(.41+.47*lift)*(.79+.21*Math.cos(t))});
@@ -18328,8 +18381,8 @@ function simulationAnalyticsView(a,m){
 
   // An event owns a trajectory and lifetime. Hiding the galaxy or stopping
   // motion clears it, so resuming never replays a queue of missed meteors.
-  function createMeteors(seed=7043) {
-    const rand=random(seed);
+  function createMeteors(seed) {
+    const rand=QQRandom.stream(seed);
     let delay=2+rand()*3, event=null;
     return {
       clear(){event=null;delay=2+rand()*3;},
@@ -18351,7 +18404,7 @@ function simulationAnalyticsView(a,m){
       }
     };
   }
-  window.SunsetScene={banks,bankCenters,types,defaults,createWeather,createMeteors,createPassages,createDaylight,cols:COLS,rows:ROWS,hash,clamp,mix,smooth};
+  window.SunsetScene={banks,createBanks,bankCenters,types,defaults,createWeather,createMeteors,createPassages,createDaylight,cols:COLS,rows:ROWS,hash,clamp,mix,smooth};
 })();
 </script><script>/* The same copper parcel belongs to its departing bank, the open air, then
    its receiving bank. All flight positions are fractions of the viewport. */
@@ -18359,14 +18412,14 @@ function simulationAnalyticsView(a,m){
   'use strict';
   const scene=window.SunsetScene;
   const {banks,bankCenters,clamp,mix,smooth}=scene;
-  const verticalDrift=(bank,time)=>.023*.092*Math.cos(time*.092+bank.seed*.31);
+  const verticalDrift=(bank,time)=>.023*.092*Math.cos(time*.092+bank.pattern*.31);
   function cloudViews(state,weather,aspect,coverage){
     const views=[];
     banks.forEach((bank,index)=>{
       const layer=state[bank.id], time=weather[index].time;
       if(!layer.visible)return;
       const sx=bank.width*Math.max(1,.95/aspect)*layer.scale/100;
-      const sy=bank.height*layer.scale/100, phase=bank.seed*.31;
+      const sy=bank.height*layer.scale/100, phase=bank.pattern*.31;
       const cy=layer.y/100+.023*(Math.sin(time*.092+phase)-Math.sin(phase));
       const period=Math.max(1.36,sx+.18);
       const [left,right]=coverage?coverage(index):[0,1];
@@ -18731,7 +18784,8 @@ function simulationAnalyticsView(a,m){
     const angle=tau*turn,side=Math.sin(angle),front=-Math.cos(angle);
     return {x:side*.9701,y:side*.2425,z:front,fraction:(1+front)*.5};
   }
-  function createClock(initialPhase=(Date.now()/1000/month)%1,random=Math.random){
+  function createClock(initialPhase,random=QQRandom.stream()){
+    initialPhase??=random();
     // Daylight, dusk, night and dawn have separate, variable lengths.
     const lengths=[[75,145],[90,160],[110,215],[100,180]];
     const duration=i=>mix(...lengths[i],random());
@@ -18779,14 +18833,16 @@ function simulationAnalyticsView(a,m){
   let surface,canvas,ctx,image,key='',version=0;
   function bakeSurface(){
     surface=new Float32Array(size*size*5);
-    const craters=Array.from({length:55},(_,i)=>[hash(i,2)*1.96-.98,hash(i,3)*1.96-.98,.018+.075*hash(i,4)**3]);
+    const draw=QQRandom.stream();
+    const craters=Array.from({length:55},()=>[draw()*1.96-.98,draw()*1.96-.98,.018+.075*draw()**3]);
+    const grain=draw()*2048;
     const seas=[[-.29,.31,.39,.28],[.16,.37,.28,.19],[.36,.13,.23,.17],[-.44,-.13,.19,.24],[.03,-.13,.19,.16]];
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){
       const k=(y*size+x)*5,nx=2*(x+.5)/size-1,ny=1-2*(y+.5)/size;
       const r=Math.hypot(nx,ny);
       if(r>=1)continue;
       const nz=Math.sqrt(1-r*r);
-      let albedo=.91+.08*(hash(x,y)-.5),dx=nx,dy=ny;
+      let albedo=.91+.08*(hash(x+grain,y)-.5),dx=nx,dy=ny;
       for(const [cx,cy,rx,ry] of seas){
         const dist=Math.hypot((nx-cx)/rx,(ny-cy)/ry)+.08*Math.sin(nx*37+ny*13);
         albedo-=.15*(1-smooth((dist-.57)/.49));
@@ -18852,22 +18908,28 @@ function simulationAnalyticsView(a,m){
   const host=document.querySelector('aero-shards');
   let canvas=host?.querySelector?.('.sunset-environment');
   if(!canvas)return;
-  const {banks,cloudViews,defaults,createWeather,createShardFlights,createMeteors,cols,rows,hash,clamp,mix,smooth}=window.SunsetScene;
+  const {banks,cloudViews,defaults,createWeather,createShardFlights,createMeteors,cols,rows,hash:baseHash,clamp,mix,smooth}=window.SunsetScene;
   const lunar=window.SunsetScene.lunar;
-  const weather=banks.map(bank=>createWeather({...bank,seed:Math.floor(Math.random()*30000),
-    frontPhase:Math.random()}));
+  const weather=banks.map(createWeather);
+  const starSeed=QQRandom.freshSeed(),starCoordinates=QQRandom.stream(starSeed);
+  const starOffset=[starCoordinates()*2048,starCoordinates()*2048];
+  function spatialHash(){
+    const draw=QQRandom.stream(),x=draw()*2048,y=draw()*2048;
+    return (i,j)=>baseHash(i+x,j+y);
+  }
+  const copperHash=spatialHash(),grainHash=spatialHash(),horizonHash=spatialHash();
   const flights=createShardFlights(weather);
   let views=[];
-  const meteorClock=createMeteors(Math.floor(Math.random()*0x100000000));
+  const meteorClock=createMeteors();
   const daylight=window.SunsetScene.createDaylight();
-  let sunlight=daylight(0),meteor=null,celestial=Math.random()*280;
+  let sunlight=daylight(0),meteor=null,celestial=starCoordinates()*280;
   const streak=new Float32Array(4);
   const screenVertex=`#version 300 es
     void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
   const skyFragment=`#version 300 es
     precision highp float;
     uniform vec2 uSize;
-    uniform vec3 uGalaxy, uMoon;uniform sampler2D uLunar;uniform float uMoonlight;
+    uniform vec2 uStarOffset;uniform vec3 uGalaxy, uMoon;uniform sampler2D uLunar;uniform float uMoonlight;
     uniform float uTime,uDusk,uOrbit,uBurst;
     uniform vec4 uStreak;
     uniform float uNight,uLens,uRiverAir;uniform mat3 uSkyAxes;
@@ -18882,7 +18944,7 @@ function simulationAnalyticsView(a,m){
     float mist(vec2 p){return .56*noise(p)+.28*noise(p*2.07+18.)+.16*noise(p*4.13+37.);}
     // Galaxy's seeded star cells, depth layers and individual twinkle phases.
     vec3 StarLayer(vec2 uv,float scale,float layer,float density,float band){
-      vec2 grid=uv*scale+layer*453.32, id=floor(grid);
+      vec2 grid=uv*scale+layer*453.32, id=floor(grid)+uStarOffset;
       float seed=Hash21(id), size=fract(seed*345.32);
       vec2 center=.17+.66*vec2(Hash21(id+2.),Hash21(id+3.));
       float d=length(fract(grid)-center)/scale*uSize.y;
@@ -19121,14 +19183,14 @@ function simulationAnalyticsView(a,m){
     const c=plate.getContext('2d'), image=c.createImageData(size,size);
     function patinaNoise(x,y){
       const i=Math.floor(x),j=Math.floor(y),u=smooth(x-i),v=smooth(y-j);
-      return mix(mix(hash(i+13,j),hash(i+14,j),u),mix(hash(i+13,j+1),hash(i+14,j+1),u),v);
+      return mix(mix(copperHash(i+13,j),copperHash(i+14,j),u),mix(copperHash(i+13,j+1),copperHash(i+14,j+1),u),v);
     }
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){
       const u=x/size,v=y/size;
       const veins=patinaNoise(u*5.8+v*1.7,v*4.1);
       const grain=patinaNoise(u*16+3*veins,v*24)+.28*patinaNoise(u*70,v*97);
       const oxide=smooth((veins*.59+grain*.41-.515)/.23);
-      const pits=hash(x+18,y+9),brush=.075*Math.sin(v*960+u*43+veins*13)+.10*(pits-.5);
+      const pits=copperHash(x+18,y+9),brush=.075*Math.sin(v*960+u*43+veins*13)+.10*(pits-.5);
       const stain=clamp(veins*.48+grain*.32+brush-.15);
       const k=4*(y*size+x);
       image.data[k]=mix(mix(235,155,stain),77+25*grain,oxide);
@@ -19138,10 +19200,10 @@ function simulationAnalyticsView(a,m){
     }
     c.putImageData(image,0,0);
     for(let i=0;i<85;i++){
-      const x=hash(i,1)*size,y=hash(i,2)*size,length=2+hash(i,3)**3*58;
+      const x=copperHash(i,1)*size,y=copperHash(i,2)*size,length=2+copperHash(i,3)**3*58;
       c.strokeStyle=i%3?'rgba(255,220,169,.34)':'rgba(66,41,32,.38)';
-      c.lineWidth=.35+hash(i,4)*.55;c.beginPath();c.moveTo(x,y);
-      c.lineTo(x+length,y+length*(.08+.11*hash(i,5)));c.stroke();
+      c.lineWidth=.35+copperHash(i,4)*.55;c.beginPath();c.moveTo(x,y);
+      c.lineTo(x+length,y+length*(.08+.11*copperHash(i,5)));c.stroke();
     }
     return plate;
   }
@@ -19155,11 +19217,11 @@ function simulationAnalyticsView(a,m){
       const breadth=.17+.32*belly+.10*(1-t)-.11*t;
       const lean=.105*Math.sin(t*4.6+seed)+.065*t;
       for(let j=0;j<=across;j++){
-        const v=2*j/across-1, nick=j===across?.07*hash(i+seed,5):.035*hash(i,seed);
+        const v=2*j/across-1, nick=j===across?.07*copperHash(i+seed,5):.035*copperHash(i,seed);
         const x=-.92+1.87*t+v*(.10-.16*t)+.05*belly*v*v;
         const y=lean+v*(breadth-nick)*(.86+.16*t);
         const z=.14*belly-.08*t+v*(.030+.080*Math.sin(t*3.6+seed))+
-          .067*(1-Math.abs(v+.12))-.034*v*v+.016*hash(i+seed,j)*belly;
+          .067*(1-Math.abs(v+.12))-.034*v*v+.016*copperHash(i+seed,j)*belly;
         grid.push([x,y,z]);
       }
     }
@@ -19173,7 +19235,8 @@ function simulationAnalyticsView(a,m){
     }
     return new Float32Array(mesh);
   }
-  const flightMeshes=[foldedCopper(11),foldedCopper(32),foldedCopper(73)];
+  const fold=QQRandom.stream();
+  const flightMeshes=Array.from({length:3},()=>foldedCopper(fold()*2048));
   const facets=new Float32Array(flightMeshes.reduce((n,mesh)=>n+mesh.length/5*8,0));
   const projected=new Float32Array(facets.length),depths=new Float32Array(facets.length/24),faceOrder=[];
   let facetCount=0;
@@ -19239,7 +19302,7 @@ function simulationAnalyticsView(a,m){
     const size=48, data=new Uint8Array(size*size*size*4);
     for(const [channel,cells] of [4,9,18].entries()){
       const centers=new Float32Array(cells**3*3);
-      for(let i=0;i<centers.length;i++)centers[i]=.10+.80*hash(i+31,channel+3);
+      for(let i=0;i<centers.length;i++)centers[i]=.10+.80*grainHash(i+31,channel+3);
       for(let z=0;z<size;z++)for(let y=0;y<size;y++)for(let x=0;x<size;x++){
         const px=x*cells/size,py=y*cells/size,pz=z*cells/size;
         const ix=Math.floor(px),iy=Math.floor(py),iz=Math.floor(pz);
@@ -19251,7 +19314,7 @@ function simulationAnalyticsView(a,m){
         }
         const k=((z*size+y)*size+x)*4;
         data[k+channel]=Math.round(255*clamp(1-Math.sqrt(nearest)));
-        if(!channel)data[k+3]=Math.round(255*hash(x+z*17,y+z));
+        if(!channel)data[k+3]=Math.round(255*grainHash(x+z*17,y+z));
       }
     }
     const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,tex);
@@ -19263,7 +19326,7 @@ function simulationAnalyticsView(a,m){
   }
   function prepareGL(gl){
     const lunarTexture=lunar.texture(gl);
-    const sky=program(gl,screenVertex,skyFragment,['uSize','uTime','uDusk','uMoon','uGalaxy','uOrbit','uBurst','uStreak','uNight','uSkyAxes','uLens','uRiverAir','uLunar','uMoonlight']);
+    const sky=program(gl,screenVertex,skyFragment,['uSize','uTime','uDusk','uMoon','uGalaxy','uStarOffset','uOrbit','uBurst','uStreak','uNight','uSkyAxes','uLens','uRiverAir','uLunar','uMoonlight']);
     const volume=program(gl,volumeVertex,volumeFragment,['uSize','uSpan','uPosition','uWater','uGrain','uAir','uTime','uSeed','uDusk','uSpace']);
     const composite=program(gl,`#version 300 es
       uniform vec2 uSpan,uPosition;uniform mat3 uProjection;out vec2 vUV;
@@ -19335,7 +19398,7 @@ function simulationAnalyticsView(a,m){
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.useProgram(sky.p);gl.bindVertexArray(null);
       const {moon,galaxy,light}=state;
       gl.uniform1f(sky.u.uRiverAir,riverAir);gl.uniform1f(sky.u.uNight,night);gl.uniform1f(sky.u.uLens,camera.lens);gl.uniformMatrix3fv(sky.u.uSkyAxes,false,camera.axes);
-      gl.uniform2f(sky.u.uSize,width,height);gl.uniform1f(sky.u.uTime,time);gl.uniform1f(sky.u.uOrbit,celestial);
+      gl.uniform2f(sky.u.uSize,width,height);gl.uniform1f(sky.u.uTime,time);gl.uniform1f(sky.u.uOrbit,celestial);gl.uniform2fv(sky.u.uStarOffset,starOffset);
       gl.uniform1f(sky.u.uDusk,skyDusk());
       const [mx,my,r]=lunar.disc(passage.active?passage.progress:0);
       lunarTexture();
@@ -19375,7 +19438,7 @@ function simulationAnalyticsView(a,m){
           gl.uniform1i(volume.u.uWater,0);gl.uniform1i(volume.u.uGrain,1);gl.uniform2f(volume.u.uSize,bw,bh);
           gl.uniform2f(volume.u.uPosition,bw*.5,bh*.5);gl.uniform2f(volume.u.uSpan,bw,bh);
           gl.uniform4f(volume.u.uAir,air.height,air.lift,air.shear,air.optical);
-          gl.uniform1f(volume.u.uSeed,bank.seed);gl.uniform1f(volume.u.uTime,w.time);
+          gl.uniform1f(volume.u.uSeed,bank.pattern);gl.uniform1f(volume.u.uTime,w.time);
           gl.uniform1f(volume.u.uDusk,light.dusk/100);gl.uniform1f(volume.u.uSpace,layer.spacing/100);
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,height);gl.enable(gl.BLEND);
@@ -19441,14 +19504,14 @@ function simulationAnalyticsView(a,m){
       for(let x=0;x<=w+step;x+=step){
         const t=x/unitW-1;
         const ridge=h*(.40+.16*Math.sin(t*8+level)+.07*Math.sin(t*23+1)+level*.26);
-        ctx.lineTo(x,ridge-hash(Math.floor(x/step),level)*Math.min(h*.08,4));
+        ctx.lineTo(x,ridge-horizonHash(Math.floor(x/step),level)*Math.min(h*.08,4));
       }
       ctx.lineTo(w,horizon.height);ctx.closePath();ctx.fill();
     }
     ctx.fillStyle='#20232b';
     for(let i=0;i<360;i++){
-      const x=hash(i+.02*Math.floor(i/120),9)*w, y=h*(.65+.12*Math.sin((x/unitW-1)*8+1));
-      const unit=Math.min(unitW,unitH)*.0016, size=(1+hash(i,11)*2.8)*unit;
+      const x=horizonHash(i+.02*Math.floor(i/120),9)*w, y=h*(.65+.12*Math.sin((x/unitW-1)*8+1));
+      const unit=Math.min(unitW,unitH)*.0016, size=(1+horizonHash(i,11)*2.8)*unit;
       if(i%5===0){ctx.fillRect(x,y-size,size*4.5,h);}
       else {ctx.beginPath();ctx.arc(x,y,size,0,Math.PI*2);ctx.fill();ctx.fillRect(x-unit*.4,y,unit,h);}
     }
@@ -19533,8 +19596,7 @@ function simulationAnalyticsView(a,m){
     c.globalAlpha=1;
   }
   // Stable sky coordinates keep individual stars recognizable on the return trip.
-  let starSeed=0x8d3ba752;
-  function randomStar(){starSeed^=starSeed<<13;starSeed^=starSeed>>>17;starSeed^=starSeed<<5;return (starSeed>>>0)/4294967296;}
+  const randomStar=QQRandom.stream(starSeed);
   const softwareStarField=Array.from({length:4900},()=>({x:(randomStar()-.5)*4.6,y:(randomStar()-.5)*2.6,
     flux:.10+.8*randomStar()**4,radius:.38+.65*randomStar()**3,threshold:randomStar(),phase:randomStar()*6.28}));
   function softwareStars(c,galaxy){
@@ -19754,9 +19816,8 @@ function simulationAnalyticsView(a,m){
     }
     return lamps;
   }
-  function makeWaterfront(){
-    let seed=13871;
-    function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+  function makeWaterfront(seed){
+    const random=QQRandom.stream(seed);
     const between=(a,b)=>a+(b-a)*random();
     const color=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
     const tint=(c,k)=>c.map(v=>Math.min(1,v*k));
@@ -20002,9 +20063,10 @@ function simulationAnalyticsView(a,m){
   const viewer=document.querySelector('#waterfront-view');
   const forced=matchMedia('(forced-colors:active)');
   const {lunar,createDaylight}=window.SunsetScene;
-  const daylight=createDaylight();
+  const daylight=createDaylight(),river=QQRandom.stream();
+  const skyOffset=[river()*256,river()*256];
   let sunlight=daylight(0);
-  let model,painter,width=1,height=1,ratio=1,time=Math.random()*900,raf=0,last=0,active=false;
+  let model,painter,width=1,height=1,ratio=1,time=river()*900,raf=0,last=0,active=false;
   let route='',travel=-1.55,speed=0,reveal=0;
   const marks={'sky/studio':-1,studio:0,planner:1,jobs:2};
   // Select the scale and sightline together, like changing lenses at the quay.
@@ -20044,7 +20106,7 @@ function simulationAnalyticsView(a,m){
     }`;
   const atmosphereFS=`
     precision highp float;varying vec2 uv;uniform vec4 uLens;uniform float uTime,uSunlight,uNight;
-    uniform vec3 uMoon;uniform vec2 uSize;uniform sampler2D uLunar;
+    uniform vec3 uMoon;uniform vec2 uSize,uCloudOffset;uniform sampler2D uLunar;
     ${noise}
     void main(){
       float az=(uv.x-.5)*2./uLens.x+uLens.w;
@@ -20052,7 +20114,7 @@ function simulationAnalyticsView(a,m){
       float ember=exp(-abs(el-.085)*3.)*(.32+.68*smoothstep(-.53,.69,az));
       vec3 zenith=mix(vec3(.126,.119,.135),vec3(.207,.178,.184),smoothstep(-.55,.7,az));
       vec3 sky=mix(zenith,vec3(.43,.276,.227),ember*.84);
-      vec2 p=vec2(az*2.55,el*5.8);
+      vec2 p=vec2(az*2.55,el*5.8)+uCloudOffset;
       vec2 drift=vec2(uTime*.012,uTime*.0014);
       float body=clouds(p+vec2(4.2,-2.2)+drift);
       float streak=clouds(p*vec2(1.35,1.75)+vec2(16.+body*1.8,body*2.6)+drift*1.42);
@@ -20244,7 +20306,7 @@ function simulationAnalyticsView(a,m){
         if(u.uTime)gl.uniform1f(u.uTime,t);
         if(u.uSize)gl.uniform2f(u.uSize,w,h);
       }
-      gl.useProgram(backdrop.p);gl.uniform1f(backdrop.uniform.uSunlight,sunlight);
+      gl.useProgram(backdrop.p);gl.uniform1f(backdrop.uniform.uSunlight,sunlight);gl.uniform2fv(backdrop.uniform.uCloudOffset,skyOffset);
       lunarTexture();gl.uniform1i(backdrop.uniform.uLunar,3);
       gl.uniform1f(backdrop.uniform.uNight,lunar.world.night);
       const [mx,my,r]=lunar.disc(flight.active?flight.progress:1);
@@ -20285,7 +20347,7 @@ function simulationAnalyticsView(a,m){
     const shore=prepare(scene.shore),rail=prepare(scene.rail),mirror=document.createElement('canvas'),mc=mirror.getContext('2d');
     const atmosphere=document.createElement('canvas');atmosphere.width=480;atmosphere.height=208;
     const ac=atmosphere.getContext('2d'),pixels=ac.createImageData(atmosphere.width,atmosphere.height);
-    function hash(x,y){const h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);}
+    function hash(x,y){const h=Math.sin((x+skyOffset[0])*127.1+(y+skyOffset[1])*311.7)*43758.5453;return h-Math.floor(h);}
     function noise(x,y){
       const i=Math.floor(x),j=Math.floor(y),dx=x-i,dy=y-j,s=dx*dx*(3-2*dx),v=dy*dy*(3-2*dy);
       const a=hash(i,j),b=hash(i+1,j),c=hash(i,j+1),d=hash(i+1,j+1);

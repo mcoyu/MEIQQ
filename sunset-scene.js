@@ -17,27 +17,19 @@
     const i=Math.floor(x), j=Math.floor(y), u=smooth(x-i), v=smooth(y-j);
     return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v)-.5;
   }
-  function random(seed) {
-    return () => {
-      seed=(seed+0x6d2b79f5)|0;
-      let t=Math.imul(seed^(seed>>>15),1|seed);
-      t=(t+Math.imul(t^(t>>>7),61|t))^t;
-      return ((t^(t>>>14))>>>0)/4294967296;
-    };
-  }
   // A passage holds its subject, then dissolves into a different one. Draw
   // each next duration and destination as needed, without a repeating playlist.
-  function createPassages(choices,rand,minimum,maximum){
+  function createPassages(choices,rand,minimum,maximum,first=0){
     const subjects=[...new Set(choices)];
     function following(current){
       const offset=1+Math.floor(rand()*(subjects.length-1));
       return (current+offset)%subjects.length;
     }
-    let index=0,next=following(index),elapsed=0,duration=mix(minimum,maximum,rand());
-    const passage={from:subjects[index],to:subjects[next],blend:0,advance(dt){
+    let index=first,next=following(index),elapsed=0,duration=mix(minimum,maximum,rand());
+    const passage={generation:0,from:subjects[index],to:subjects[next],blend:0,advance(dt){
       elapsed+=dt;
       while(elapsed>=duration){
-        elapsed-=duration;index=next;next=following(index);
+        elapsed-=duration;index=next;next=following(index);passage.generation++;
         duration=mix(minimum,maximum,rand());
       }
       passage.from=subjects[index];passage.to=subjects[next];
@@ -45,11 +37,11 @@
     }};
     return passage;
   }
-  function createDaylight(){
-    const levels=[-.82,-.28,.34,.91],start=Math.floor(Math.random()*levels.length);
-    const passage=createPassages([...levels.slice(start),...levels.slice(0,start)],Math.random,80,155);
+  function createDaylight(rand=QQRandom.stream()){
+    const levels=[-.82,-.28,.34,.91],start=Math.floor(rand()*levels.length);
+    const passage=createPassages([...levels.slice(start),...levels.slice(0,start)],rand,80,155);
     // Enter an already unfolding sky, including on the first frame.
-    passage.advance(45+Math.random()*65);
+    passage.advance(45+rand()*65);
     return dt=>{
       passage.advance(dt);
       return mix(passage.from,passage.to,passage.blend);
@@ -69,11 +61,20 @@
     cumulus:       {label:'Cumulus',       height:.36, lift:.87, shear:.23, optical:1.40},
     cumulonimbus:  {label:'Cumulonimbus',  height:.71, lift:1.0, shear:.68, optical:1.76}
   };
-  const banks = [
-    {id:'west',seed:31,width:.95,height:.65,drift:.017,frontPhase:.08,cycle:['cumulus','cumulonimbus','altostratus','altocumulus','cirrocumulus']},
-    {id:'east',seed:89,width:.72,height:.47,drift:.010,frontPhase:.51,cycle:['cirrus','cirrostratus','cirrocumulus','altocumulus','cirrus']},
-    {id:'low',seed:181,width:.83,height:.35,drift:.023,frontPhase:.76,cycle:['altocumulus','stratocumulus','stratus','nimbostratus','altostratus','cumulus']}
+  const bankLayouts = [
+    {id:'west',width:.95,height:.65,drift:.017,cycle:['cumulus','cumulonimbus','altostratus','altocumulus','cirrocumulus']},
+    {id:'east',width:.72,height:.47,drift:.010,cycle:['cirrus','cirrostratus','cirrocumulus','altocumulus','cirrus']},
+    {id:'low',width:.83,height:.35,drift:.023,cycle:['altocumulus','stratocumulus','stratus','nimbostratus','altostratus','cumulus']}
   ];
+  function createBanks(){
+    return bankLayouts.map(layout=>{
+      const seed=QQRandom.freshSeed(),draw=QQRandom.stream(seed);
+      // Keep spatial coordinates small enough for the GPU to resolve fine grain.
+      return {...layout,seed,pattern:draw()*2048,frontPhase:draw(),
+        firstGenus:Math.floor(draw()*new Set(layout.cycle).size)};
+    });
+  }
+  const banks=createBanks();
   const defaults = {
     west:{visible:true,type:'auto',x:17,y:25,scale:100,spacing:20},
     east:{visible:true,type:'auto',x:96,y:32,scale:100,spacing:16},
@@ -150,8 +151,8 @@
   }
 
   function createWeather(bank) {
-    const size=COLS*ROWS, rand=random(bank.seed);
-    const formations=createPassages(bank.cycle,random(bank.seed+197),105,205);
+    const size=COLS*ROWS, rand=QQRandom.stream(bank.seed);
+    const formations=createPassages(bank.cycle,QQRandom.stream(bank.seed+197),105,205,bank.firstGenus);
     let water=new Float32Array(size), nextWater=new Float32Array(size);
     let vapor=new Float32Array(size), nextVapor=new Float32Array(size);
     // Condensate torn off the rim outlives the narrow neck that supplied it.
@@ -163,7 +164,7 @@
     let nextFlowX=new Float32Array(size), nextFlowY=new Float32Array(size);
     const grain=new Float32Array(size);
     for(let j=0;j<ROWS;j++)for(let i=0;i<COLS;i++)
-      grain[j*COLS+i]=noise(i*.086+bank.seed,j*.12)+.37*noise(i*.25,j*.31+bank.seed);
+      grain[j*COLS+i]=noise(i*.086+bank.pattern,j*.12)+.37*noise(i*.25,j*.31+bank.pattern);
     const texture=new Uint8Array(size*4);
     // Deposit the condensed parcels into a coarser grid. In a new updraft the
     // first isolated chips arrive before enough have gathered to form a body.
@@ -182,7 +183,7 @@
       const localCurl=sample(curl,x,y);
       const strength=.82+.25*profile.lift+.15*Math.min(1,Math.abs(localCurl));
       gust={x,y,rx,ry,tx:dx/rx/length,ty:dy/ry/length,start:time,
-        sign:Math.abs(localCurl)>.12?Math.sign(localCurl):(Math.sin(bank.seed+time*.37)>0?1:-1),
+        sign:Math.abs(localCurl)>.12?Math.sign(localCurl):(Math.sin(bank.pattern+time*.37)>0?1:-1),
         strength,build:1.45+.65*(1-profile.lift),rise:1.9+.45*profile.shear};
       return gust;
     }
@@ -192,14 +193,16 @@
       parcels.push({x,y,seed,depth,angle,mass:0,loose:0,home:y,
         dx:0,dy:0,heading:0,yawRate:0,roll:angle,spin:0});
     }
-    function shape(name){
-      if(!shapes.has(name)){
+    function shape(name,generation){
+      const cached=shapes.get(name);
+      if(cached?.generation!==generation){
+        const pattern=generation>0?QQRandom.stream(bank.seed+generation)()*2048:bank.pattern;
         const data=new Float32Array(size);
         for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)
-          data[y*COLS+x]=morphology(name,x/(COLS-1),y/(ROWS-1),bank.seed);
-        shapes.set(name,data);
+          data[y*COLS+x]=morphology(name,x/(COLS-1),y/(ROWS-1),pattern);
+        shapes.set(name,{generation,data});
       }
-      return shapes.get(name);
+      return shapes.get(name).data;
     }
     function gatherParcels(){
       deposit.fill(0);
@@ -220,15 +223,17 @@
       const first=form==='auto'?formations.from:form;
       const blend=form==='auto'?formations.blend:0;
       const second=blend?formations.to:first;
-      const a=shape(first), b=shape(second), pa=types[first], pb=types[second];
+      const generation=form==='auto'?formations.generation:-1;
+      const a=shape(first,generation), b=blend?shape(second,generation+1):a;
+      const pa=types[first], pb=types[second];
       profile={};
       for(const key of ['height','lift','shear','optical'])profile[key]=mix(pa[key],pb[key],blend);
-      const moisture=humidity/55, phase=time*.13+bank.seed;
-      const passage=time/(24+bank.seed%9)+bank.frontPhase, turn=Math.floor(passage), age=fract(passage);
+      const moisture=humidity/55, phase=time*.13+bank.pattern;
+      const passage=time/(24+bank.pattern%9)+bank.frontPhase, turn=Math.floor(passage), age=fract(passage);
       const split=smooth(age/.26)*(1-smooth((age-.65)/.35));
       const gather=smooth((age-.12)/.30)*(1-smooth((age-.76)/.24));
       const frontX=.24+.49*age, lift=profile.lift, shear=profile.shear;
-      const wave=turn*2.4+bank.seed*.47, curlY=.49+.06*Math.sin(wave);
+      const wave=turn*2.4+bank.pattern*.47, curlY=.49+.06*Math.sin(wave);
       const updraftX=frontX+.18+.04*shear;
       const updraftY=curlY-.09-.11*lift+.045*Math.cos(wave+.9);
       const rx=.13+.07*shear, ry=.075+.095*lift;
@@ -236,7 +241,7 @@
       // travel at different speeds, so a pocket of copper can form and unwind.
       const billows=[];
       for(let n=0;n<3;n++){
-        const t=time*(.12+.025*n)+bank.seed*.7+n*2.22;
+        const t=time*(.12+.025*n)+bank.pattern*.7+n*2.22;
         billows.push({x:.18+.31*n+.085*Math.sin(t*.64),y:.51+.095*Math.sin(t*.78+n),
           rx:.21+.055*shear,ry:.19+.085*lift,
           turn:(n===1?-1:1)*(.41+.47*lift)*(.79+.21*Math.cos(t))});
@@ -452,8 +457,8 @@
 
   // An event owns a trajectory and lifetime. Hiding the galaxy or stopping
   // motion clears it, so resuming never replays a queue of missed meteors.
-  function createMeteors(seed=7043) {
-    const rand=random(seed);
+  function createMeteors(seed) {
+    const rand=QQRandom.stream(seed);
     let delay=2+rand()*3, event=null;
     return {
       clear(){event=null;delay=2+rand()*3;},
@@ -475,5 +480,5 @@
       }
     };
   }
-  window.SunsetScene={banks,bankCenters,types,defaults,createWeather,createMeteors,createPassages,createDaylight,cols:COLS,rows:ROWS,hash,clamp,mix,smooth};
+  window.SunsetScene={banks,createBanks,bankCenters,types,defaults,createWeather,createMeteors,createPassages,createDaylight,cols:COLS,rows:ROWS,hash,clamp,mix,smooth};
 })();

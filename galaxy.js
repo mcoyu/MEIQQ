@@ -5,22 +5,28 @@
   const host=document.querySelector('aero-shards');
   let canvas=host?.querySelector?.('.sunset-environment');
   if(!canvas)return;
-  const {banks,cloudViews,defaults,createWeather,createShardFlights,createMeteors,cols,rows,hash,clamp,mix,smooth}=window.SunsetScene;
+  const {banks,cloudViews,defaults,createWeather,createShardFlights,createMeteors,cols,rows,hash:baseHash,clamp,mix,smooth}=window.SunsetScene;
   const lunar=window.SunsetScene.lunar;
-  const weather=banks.map(bank=>createWeather({...bank,seed:Math.floor(Math.random()*30000),
-    frontPhase:Math.random()}));
+  const weather=banks.map(createWeather);
+  const starSeed=QQRandom.freshSeed(),starCoordinates=QQRandom.stream(starSeed);
+  const starOffset=[starCoordinates()*2048,starCoordinates()*2048];
+  function spatialHash(){
+    const draw=QQRandom.stream(),x=draw()*2048,y=draw()*2048;
+    return (i,j)=>baseHash(i+x,j+y);
+  }
+  const copperHash=spatialHash(),grainHash=spatialHash(),horizonHash=spatialHash();
   const flights=createShardFlights(weather);
   let views=[];
-  const meteorClock=createMeteors(Math.floor(Math.random()*0x100000000));
+  const meteorClock=createMeteors();
   const daylight=window.SunsetScene.createDaylight();
-  let sunlight=daylight(0),meteor=null,celestial=Math.random()*280;
+  let sunlight=daylight(0),meteor=null,celestial=starCoordinates()*280;
   const streak=new Float32Array(4);
   const screenVertex=`#version 300 es
     void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
   const skyFragment=`#version 300 es
     precision highp float;
     uniform vec2 uSize;
-    uniform vec3 uGalaxy, uMoon;uniform sampler2D uLunar;uniform float uMoonlight;
+    uniform vec2 uStarOffset;uniform vec3 uGalaxy, uMoon;uniform sampler2D uLunar;uniform float uMoonlight;
     uniform float uTime,uDusk,uOrbit,uBurst;
     uniform vec4 uStreak;
     uniform float uNight,uLens,uRiverAir;uniform mat3 uSkyAxes;
@@ -35,7 +41,7 @@
     float mist(vec2 p){return .56*noise(p)+.28*noise(p*2.07+18.)+.16*noise(p*4.13+37.);}
     // Galaxy's seeded star cells, depth layers and individual twinkle phases.
     vec3 StarLayer(vec2 uv,float scale,float layer,float density,float band){
-      vec2 grid=uv*scale+layer*453.32, id=floor(grid);
+      vec2 grid=uv*scale+layer*453.32, id=floor(grid)+uStarOffset;
       float seed=Hash21(id), size=fract(seed*345.32);
       vec2 center=.17+.66*vec2(Hash21(id+2.),Hash21(id+3.));
       float d=length(fract(grid)-center)/scale*uSize.y;
@@ -274,14 +280,14 @@
     const c=plate.getContext('2d'), image=c.createImageData(size,size);
     function patinaNoise(x,y){
       const i=Math.floor(x),j=Math.floor(y),u=smooth(x-i),v=smooth(y-j);
-      return mix(mix(hash(i+13,j),hash(i+14,j),u),mix(hash(i+13,j+1),hash(i+14,j+1),u),v);
+      return mix(mix(copperHash(i+13,j),copperHash(i+14,j),u),mix(copperHash(i+13,j+1),copperHash(i+14,j+1),u),v);
     }
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){
       const u=x/size,v=y/size;
       const veins=patinaNoise(u*5.8+v*1.7,v*4.1);
       const grain=patinaNoise(u*16+3*veins,v*24)+.28*patinaNoise(u*70,v*97);
       const oxide=smooth((veins*.59+grain*.41-.515)/.23);
-      const pits=hash(x+18,y+9),brush=.075*Math.sin(v*960+u*43+veins*13)+.10*(pits-.5);
+      const pits=copperHash(x+18,y+9),brush=.075*Math.sin(v*960+u*43+veins*13)+.10*(pits-.5);
       const stain=clamp(veins*.48+grain*.32+brush-.15);
       const k=4*(y*size+x);
       image.data[k]=mix(mix(235,155,stain),77+25*grain,oxide);
@@ -291,10 +297,10 @@
     }
     c.putImageData(image,0,0);
     for(let i=0;i<85;i++){
-      const x=hash(i,1)*size,y=hash(i,2)*size,length=2+hash(i,3)**3*58;
+      const x=copperHash(i,1)*size,y=copperHash(i,2)*size,length=2+copperHash(i,3)**3*58;
       c.strokeStyle=i%3?'rgba(255,220,169,.34)':'rgba(66,41,32,.38)';
-      c.lineWidth=.35+hash(i,4)*.55;c.beginPath();c.moveTo(x,y);
-      c.lineTo(x+length,y+length*(.08+.11*hash(i,5)));c.stroke();
+      c.lineWidth=.35+copperHash(i,4)*.55;c.beginPath();c.moveTo(x,y);
+      c.lineTo(x+length,y+length*(.08+.11*copperHash(i,5)));c.stroke();
     }
     return plate;
   }
@@ -308,11 +314,11 @@
       const breadth=.17+.32*belly+.10*(1-t)-.11*t;
       const lean=.105*Math.sin(t*4.6+seed)+.065*t;
       for(let j=0;j<=across;j++){
-        const v=2*j/across-1, nick=j===across?.07*hash(i+seed,5):.035*hash(i,seed);
+        const v=2*j/across-1, nick=j===across?.07*copperHash(i+seed,5):.035*copperHash(i,seed);
         const x=-.92+1.87*t+v*(.10-.16*t)+.05*belly*v*v;
         const y=lean+v*(breadth-nick)*(.86+.16*t);
         const z=.14*belly-.08*t+v*(.030+.080*Math.sin(t*3.6+seed))+
-          .067*(1-Math.abs(v+.12))-.034*v*v+.016*hash(i+seed,j)*belly;
+          .067*(1-Math.abs(v+.12))-.034*v*v+.016*copperHash(i+seed,j)*belly;
         grid.push([x,y,z]);
       }
     }
@@ -326,7 +332,8 @@
     }
     return new Float32Array(mesh);
   }
-  const flightMeshes=[foldedCopper(11),foldedCopper(32),foldedCopper(73)];
+  const fold=QQRandom.stream();
+  const flightMeshes=Array.from({length:3},()=>foldedCopper(fold()*2048));
   const facets=new Float32Array(flightMeshes.reduce((n,mesh)=>n+mesh.length/5*8,0));
   const projected=new Float32Array(facets.length),depths=new Float32Array(facets.length/24),faceOrder=[];
   let facetCount=0;
@@ -392,7 +399,7 @@
     const size=48, data=new Uint8Array(size*size*size*4);
     for(const [channel,cells] of [4,9,18].entries()){
       const centers=new Float32Array(cells**3*3);
-      for(let i=0;i<centers.length;i++)centers[i]=.10+.80*hash(i+31,channel+3);
+      for(let i=0;i<centers.length;i++)centers[i]=.10+.80*grainHash(i+31,channel+3);
       for(let z=0;z<size;z++)for(let y=0;y<size;y++)for(let x=0;x<size;x++){
         const px=x*cells/size,py=y*cells/size,pz=z*cells/size;
         const ix=Math.floor(px),iy=Math.floor(py),iz=Math.floor(pz);
@@ -404,7 +411,7 @@
         }
         const k=((z*size+y)*size+x)*4;
         data[k+channel]=Math.round(255*clamp(1-Math.sqrt(nearest)));
-        if(!channel)data[k+3]=Math.round(255*hash(x+z*17,y+z));
+        if(!channel)data[k+3]=Math.round(255*grainHash(x+z*17,y+z));
       }
     }
     const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,tex);
@@ -416,7 +423,7 @@
   }
   function prepareGL(gl){
     const lunarTexture=lunar.texture(gl);
-    const sky=program(gl,screenVertex,skyFragment,['uSize','uTime','uDusk','uMoon','uGalaxy','uOrbit','uBurst','uStreak','uNight','uSkyAxes','uLens','uRiverAir','uLunar','uMoonlight']);
+    const sky=program(gl,screenVertex,skyFragment,['uSize','uTime','uDusk','uMoon','uGalaxy','uStarOffset','uOrbit','uBurst','uStreak','uNight','uSkyAxes','uLens','uRiverAir','uLunar','uMoonlight']);
     const volume=program(gl,volumeVertex,volumeFragment,['uSize','uSpan','uPosition','uWater','uGrain','uAir','uTime','uSeed','uDusk','uSpace']);
     const composite=program(gl,`#version 300 es
       uniform vec2 uSpan,uPosition;uniform mat3 uProjection;out vec2 vUV;
@@ -488,7 +495,7 @@
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.useProgram(sky.p);gl.bindVertexArray(null);
       const {moon,galaxy,light}=state;
       gl.uniform1f(sky.u.uRiverAir,riverAir);gl.uniform1f(sky.u.uNight,night);gl.uniform1f(sky.u.uLens,camera.lens);gl.uniformMatrix3fv(sky.u.uSkyAxes,false,camera.axes);
-      gl.uniform2f(sky.u.uSize,width,height);gl.uniform1f(sky.u.uTime,time);gl.uniform1f(sky.u.uOrbit,celestial);
+      gl.uniform2f(sky.u.uSize,width,height);gl.uniform1f(sky.u.uTime,time);gl.uniform1f(sky.u.uOrbit,celestial);gl.uniform2fv(sky.u.uStarOffset,starOffset);
       gl.uniform1f(sky.u.uDusk,skyDusk());
       const [mx,my,r]=lunar.disc(passage.active?passage.progress:0);
       lunarTexture();
@@ -528,7 +535,7 @@
           gl.uniform1i(volume.u.uWater,0);gl.uniform1i(volume.u.uGrain,1);gl.uniform2f(volume.u.uSize,bw,bh);
           gl.uniform2f(volume.u.uPosition,bw*.5,bh*.5);gl.uniform2f(volume.u.uSpan,bw,bh);
           gl.uniform4f(volume.u.uAir,air.height,air.lift,air.shear,air.optical);
-          gl.uniform1f(volume.u.uSeed,bank.seed);gl.uniform1f(volume.u.uTime,w.time);
+          gl.uniform1f(volume.u.uSeed,bank.pattern);gl.uniform1f(volume.u.uTime,w.time);
           gl.uniform1f(volume.u.uDusk,light.dusk/100);gl.uniform1f(volume.u.uSpace,layer.spacing/100);
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,height);gl.enable(gl.BLEND);
@@ -594,14 +601,14 @@
       for(let x=0;x<=w+step;x+=step){
         const t=x/unitW-1;
         const ridge=h*(.40+.16*Math.sin(t*8+level)+.07*Math.sin(t*23+1)+level*.26);
-        ctx.lineTo(x,ridge-hash(Math.floor(x/step),level)*Math.min(h*.08,4));
+        ctx.lineTo(x,ridge-horizonHash(Math.floor(x/step),level)*Math.min(h*.08,4));
       }
       ctx.lineTo(w,horizon.height);ctx.closePath();ctx.fill();
     }
     ctx.fillStyle='#20232b';
     for(let i=0;i<360;i++){
-      const x=hash(i+.02*Math.floor(i/120),9)*w, y=h*(.65+.12*Math.sin((x/unitW-1)*8+1));
-      const unit=Math.min(unitW,unitH)*.0016, size=(1+hash(i,11)*2.8)*unit;
+      const x=horizonHash(i+.02*Math.floor(i/120),9)*w, y=h*(.65+.12*Math.sin((x/unitW-1)*8+1));
+      const unit=Math.min(unitW,unitH)*.0016, size=(1+horizonHash(i,11)*2.8)*unit;
       if(i%5===0){ctx.fillRect(x,y-size,size*4.5,h);}
       else {ctx.beginPath();ctx.arc(x,y,size,0,Math.PI*2);ctx.fill();ctx.fillRect(x-unit*.4,y,unit,h);}
     }
@@ -686,8 +693,7 @@
     c.globalAlpha=1;
   }
   // Stable sky coordinates keep individual stars recognizable on the return trip.
-  let starSeed=0x8d3ba752;
-  function randomStar(){starSeed^=starSeed<<13;starSeed^=starSeed>>>17;starSeed^=starSeed<<5;return (starSeed>>>0)/4294967296;}
+  const randomStar=QQRandom.stream(starSeed);
   const softwareStarField=Array.from({length:4900},()=>({x:(randomStar()-.5)*4.6,y:(randomStar()-.5)*2.6,
     flux:.10+.8*randomStar()**4,radius:.38+.65*randomStar()**3,threshold:randomStar(),phase:randomStar()*6.28}));
   function softwareStars(c,galaxy){
